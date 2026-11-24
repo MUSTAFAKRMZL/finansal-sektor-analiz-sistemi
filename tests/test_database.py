@@ -53,5 +53,12 @@ class TestDatabaseManager(unittest.TestCase):
         self.assertEqual(summary["code"], "TEST_DB")
         self.assertAlmostEqual(summary["current_ratio"], 1.6667, places=4)
 
+    def test_delete_company(self):
+        self.db.save_company(self.company)
+        self.assertTrue(self.db.delete_company("TEST_DB"))
+        self.assertFalse(self.db.delete_company("TEST_DB"))
+        codes = [c["code"] for c in self.db.get_all_companies()]
+        self.assertNotIn("TEST_DB", codes)
+
 if __name__ == "__main__":
     unittest.main()

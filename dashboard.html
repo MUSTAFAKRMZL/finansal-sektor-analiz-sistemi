@@ -220,11 +220,11 @@
 <header>
     <div class="brand">
         <h1>Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi</h1>
-        <p>Yazılım Geliştirme I • Hafta 5 (Faz 2): Canlı Web Sunucusu, REST API Mimarisi & Karar Destek Platformu</p>
+        <p>Yazılım Geliştirme I • Hafta 6 (Faz 2): Canlı CSV/JSON Veri Yükleme, Şirket CRUD Yönetimi & REST API</p>
     </div>
     <div class="header-actions">
         <button class="btn-print" onclick="window.print()">🖨️ Şirket Finansal Karnesini Yazdır / PDF</button>
-        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.5.0</div>
+        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.6.0</div>
     </div>
 </header>
 
@@ -444,7 +444,23 @@
         </div>
         <div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap;">
             <button class="btn-primary" onclick="runLiveSimulation()">Analiz Et ve Sektörle Karşılaştır</button>
+            <button class="btn-print" onclick="saveSimulatedCompanyToDB()">💾 Veritabanına Kalıcı Kaydet</button>
             <div id="simResultBox" style="font-size: 0.92rem; color: var(--accent-blue); font-weight: 600;"></div>
+        </div>
+    </div>
+
+    <!-- Hafta 6 Yeni: Canlı CSV / JSON Dosya Yükleme Paneli -->
+    <div class="card" style="margin-bottom: 24px;">
+        <div class="card-header">
+            <span class="card-title">📂 Canlı Dosya Yükleme (CSV / JSON) ve Veritabanı Güncelleme</span>
+            <span style="font-size: 0.8rem; color: var(--text-muted);">Kendi mali tablonuzu seçip sisteme yükleyebilir, modelleri anlık yenileyebilirsiniz</span>
+        </div>
+        <div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap;">
+            <input type="file" id="uploadFileInput" accept=".csv,.json" style="flex: 1; min-width: 240px;">
+            <button class="btn-primary" onclick="uploadFinancialFile()">Dosyayı Sisteme Yükle ve Analiz Et</button>
+        </div>
+        <div id="uploadStatusBox" style="margin-top: 12px; font-size: 0.88rem; color: var(--text-muted);">
+            Not: Canlı yükleme ve şirket silme işlemleri <code>python main.py --serve</code> sunucu modunda SQLite veritabanına kalıcı olarak işlenir.
         </div>
     </div>
 
@@ -468,6 +484,7 @@
                         <th>Trend Sağlık</th>
                         <th>Hibrit Risk</th>
                         <th>Risk Durumu</th>
+                        <th>İşlem</th>
                     </tr>
                 </thead>
                 <tbody id="allCompaniesTableBody"></tbody>
@@ -791,9 +808,130 @@ function renderAllCompaniesTable() {
                 <td><span class="tag ${trendCls}">${trend.trend_score.toFixed(0)}/100</span></td>
                 <td><strong>${rep.hybrid_risk_score.toFixed(1)} / 100</strong></td>
                 <td><span class="tag ${tagCls}">${rep.hybrid_risk_level}</span></td>
+                <td><button class="btn-print" style="padding: 4px 10px; font-size: 0.75rem;" onclick="event.stopPropagation(); deleteCompanyFromDB('${c.code}');">🗑️ Sil</button></td>
             </tr>
         `;
     });
+}
+
+async function refreshDashboardFromAPI() {
+    const dashRes = await fetch('/api/dashboard-data');
+    if (!dashRes.ok) return;
+    DATA = await dashRes.json();
+    const companies = DATA.companies;
+    const sectors = Object.keys(DATA.sector_benchmarks);
+    document.getElementById('kpiTotalCompanies').textContent = companies.length;
+    document.getElementById('kpiTotalSectors').textContent = sectors.length;
+    let totalRisk = 0, critCount = 0;
+    companies.forEach(c => {
+        const rep = DATA.hybrid_reports[c.code];
+        if (rep) {
+            totalRisk += rep.hybrid_risk_score;
+            if (rep.hybrid_risk_score >= 50) critCount++;
+        }
+    });
+    document.getElementById('kpiAvgRisk').textContent = (totalRisk / (companies.length || 1)).toFixed(1);
+    document.getElementById('kpiCriticalCount').textContent = critCount;
+
+    const sectorSelect = document.getElementById('sectorSelect');
+    const simSector = document.getElementById('simSector');
+    sectorSelect.innerHTML = '<option value="ALL">Tüm Sektörler</option>';
+    simSector.innerHTML = '';
+    sectors.forEach(s => {
+        const opt = document.createElement('option'); opt.value = s; opt.textContent = s; sectorSelect.appendChild(opt);
+        const opt2 = document.createElement('option'); opt2.value = s; opt2.textContent = s; simSector.appendChild(opt2);
+    });
+    populateCompanySelect('ALL');
+    renderAllCompaniesTable();
+    renderSelectedCompany();
+}
+
+async function uploadFinancialFile() {
+    const statusBox = document.getElementById('uploadStatusBox');
+    if (!API_CONNECTED) {
+        statusBox.style.color = '#fbbf24';
+        statusBox.textContent = '⚠ Canlı dosya yükleme için sunucuyu "python main.py --serve" komutuyla başlatıp http://127.0.0.1:8080 üzerinden açmalısınız.';
+        return;
+    }
+    const fileInput = document.getElementById('uploadFileInput');
+    if (!fileInput.files || !fileInput.files.length) {
+        statusBox.style.color = '#f87171';
+        statusBox.textContent = 'Lütfen önce bir .csv veya .json dosyası seçiniz.';
+        return;
+    }
+    const file = fileInput.files[0];
+    const ext = file.name.split('.').pop().toLowerCase();
+    const content = await file.text();
+    statusBox.style.color = '#38bdf8';
+    statusBox.textContent = '⏳ Dosya doğrulanıyor, veritabanına işleniyor ve modeller yenileniyor...';
+    try {
+        const res = await fetch('/api/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ format: ext, content: content })
+        });
+        const result = await res.json();
+        if (!res.ok) {
+            statusBox.style.color = '#f87171';
+            statusBox.textContent = '❌ Hata: ' + (result.error || 'Dosya yüklenemedi.');
+            return;
+        }
+        await refreshDashboardFromAPI();
+        statusBox.style.color = '#34d399';
+        statusBox.textContent = `✅ ${result.uploaded_records} kayıt başarıyla SQLite veritabanına eklendi (${result.company_codes.join(', ')}). Tüm grafikler ve ML modelleri güncellendi!`;
+    } catch (err) {
+        statusBox.style.color = '#f87171';
+        statusBox.textContent = '❌ Sunucu bağlantı hatası: ' + err.message;
+    }
+}
+
+async function saveSimulatedCompanyToDB() {
+    const box = document.getElementById('simResultBox');
+    if (!API_CONNECTED) {
+        box.textContent = '⚠ Veritabanına kalıcı kaydetmek için "python main.py --serve" sunucu modunu kullanın.';
+        return;
+    }
+    const name = document.getElementById('simName').value || 'Yeni Şirket A.Ş.';
+    const code = prompt('Yeni şirket için kısa borsa kodu giriniz (ör. YENI_AS):', 'YENI_AS');
+    if (!code) return;
+    const payload = {
+        code: code.trim().toUpperCase(),
+        name: name,
+        sector: document.getElementById('simSector').value,
+        current_assets: parseFloat(document.getElementById('simCurAssets').value) || 0,
+        inventories: parseFloat(document.getElementById('simInventories').value) || 0,
+        cash: parseFloat(document.getElementById('simCash').value) || 0,
+        total_assets: parseFloat(document.getElementById('simTotalAssets').value) || 1,
+        short_term_debt: parseFloat(document.getElementById('simShortDebt').value) || 1,
+        total_debt: parseFloat(document.getElementById('simTotalDebt').value) || 0,
+        equity: parseFloat(document.getElementById('simEquity').value) || 1,
+        net_sales: parseFloat(document.getElementById('simSales').value) || 1,
+        net_profit: parseFloat(document.getElementById('simNetProfit').value) || 0
+    };
+    const res = await fetch('/api/companies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok) {
+        await refreshDashboardFromAPI();
+        box.textContent = `✅ [${data.code}] ${data.name} veritabanına kalıcı olarak kaydedildi ve analiz yenilendi!`;
+    } else {
+        box.textContent = '❌ Kaydetme hatası: ' + (data.error || 'Bilinmeyen hata');
+    }
+}
+
+async function deleteCompanyFromDB(code) {
+    if (!API_CONNECTED) {
+        alert('Şirket silme işlemi için sunucuyu "python main.py --serve" ile başlatınız.');
+        return;
+    }
+    if (!confirm(`${code} kodlu şirketi ve tüm geçmiş kayıtlarını silmek istediğinize emin misiniz?`)) return;
+    const res = await fetch(`/api/companies/${encodeURIComponent(code)}`, { method: 'DELETE' });
+    if (res.ok) {
+        await refreshDashboardFromAPI();
+    }
 }
 
 async function runLiveSimulation() {

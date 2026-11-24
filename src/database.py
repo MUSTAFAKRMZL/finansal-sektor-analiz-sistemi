@@ -270,3 +270,20 @@ class DatabaseManager:
                     income_statement=inc
                 ))
             return companies
+
+    def delete_company(self, company_code: str) -> bool:
+        """Verilen şirket koduna ait şirketi ve ilişkili tüm finansal kayıtlarını siler."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id FROM companies WHERE code = ?", (company_code,))
+            row = cursor.fetchone()
+            if not row:
+                return False
+
+            company_id = row["id"]
+            cursor.execute("DELETE FROM anomaly_evaluations WHERE company_id = ?", (company_id,))
+            cursor.execute("DELETE FROM calculated_ratios WHERE company_id = ?", (company_id,))
+            cursor.execute("DELETE FROM financial_statements WHERE company_id = ?", (company_id,))
+            cursor.execute("DELETE FROM companies WHERE id = ?", (company_id,))
+            conn.commit()
+            return True

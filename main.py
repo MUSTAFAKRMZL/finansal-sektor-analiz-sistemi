@@ -1,8 +1,8 @@
 """
 main.py
 Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi
-Hafta 5 (v0.5.0 - Faz 2): Canlı Web Sunucusu ve REST API Katmanı, SQLite Dinamik Veri Yeniden Yükleme,
-Çok Dönemli Zaman Serisi (Trend), Altman Z-Score ve Akıllı Finansal Yorum Asistanı.
+Hafta 6 (v0.6.0 - Faz 2): Tarayıcıdan Canlı CSV/JSON Dosya Yükleme, Şirket Ekleme/Silme (CRUD),
+Canlı REST API ve Otomatik Model Yenileme.
 """
 import os
 import sys
@@ -32,8 +32,8 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     print("=" * 96)
-    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.5.0)  ")
-    print("  Yazılım Geliştirme I - Hafta 5 (Faz 2): Canlı REST API Sunucusu & SQLite Analiz Platformu  ")
+    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.6.0)  ")
+    print("  Yazılım Geliştirme I - Hafta 6 (Faz 2): Canlı Veri Yükleme (CSV/JSON) & Şirket CRUD Yönetimi  ")
     print("=" * 96)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))

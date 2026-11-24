@@ -1,10 +1,9 @@
 """
 src/api_server.py
-Hafta 5 (v0.5.0): Canlı Web Sunucusu ve REST API Katmanı.
+Hafta 6 (v0.6.0): Canlı Web Sunucusu, REST API, Dosya Yükleme (CSV/JSON) ve Şirket CRUD Katmanı.
 SQLite veritabanından beslenen sıfır dış bağımlılıklı ThreadingHTTPServer tabanlı REST API.
-Dashboard ön yüzünün sunucuyla canlı haberleşmesini, şirket detaylarının sorgulanmasını
-ve tarayıcıdan gelen simülasyon verilerinin Python analiz motorlarında gerçek zamanlı
-hesaplanmasını sağlar.
+Dashboard ön yüzünün sunucuyla canlı haberleşmesini, tarayıcıdan yeni şirket/dosya eklenip
+silinmesini ve analiz modellerinin anlık yenilenmesini sağlar.
 """
 import os
 import json
@@ -13,6 +12,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from typing import Dict, Any, Optional, List
 
 from src.models import BalanceSheet, IncomeStatement, Company
+from src.data_loader import FinancialDataLoader
 from src.database import DatabaseManager
 from src.ratios import FinancialRatioCalculator
 from src.sector_analysis import SectorAnalyzer
@@ -25,7 +25,7 @@ from src.executive_commentary import FinancialCommentaryEngine
 class FinancialAnalysisService:
     """Veritabanından tüm analiz pipeline'ını çalıştıran ve API uçlarına veri sağlayan servis katmanı."""
 
-    VERSION = "0.5.0"
+    VERSION = "0.6.0"
 
     def __init__(self, db_path: str = "financial_analysis.db"):
         self.db_path = db_path
@@ -304,6 +304,107 @@ class FinancialAnalysisService:
             }
         }
 
+    def upload_companies_text(self, file_format: str, content: str) -> Dict[str, Any]:
+        """Tarayıcıdan yüklenen CSV veya JSON metnini doğrular, SQLite'a kaydeder ve modelleri yeniler."""
+        fmt = (file_format or "").lower().strip()
+        if fmt == "csv":
+            companies = FinancialDataLoader.load_from_csv_text(content)
+        elif fmt == "json":
+            companies = FinancialDataLoader.load_from_json_text(content)
+        else:
+            raise ValueError("Desteklenmeyen dosya formatı. Yalnızca 'csv' veya 'json' yüklenebilir.")
+
+        saved_codes = set()
+        for comp in companies:
+            self.db.save_company(comp)
+            ratios = FinancialRatioCalculator.calculate_all(comp)
+            self.db.save_ratios(comp.code, comp.period, ratios)
+            saved_codes.add(comp.code)
+
+        # Modelleri ve sektör benchmarklarını anlık yenile
+        self.refresh()
+        return {
+            "status": "ok",
+            "uploaded_records": len(companies),
+            "company_codes": sorted(saved_codes),
+            "total_companies": len(self.latest_companies)
+        }
+
+    def create_company_from_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Formdan girilen tekil şirket bilançosunu kalıcı olarak SQLite veritabanına ekler."""
+        code = str(data.get("code") or "").strip().upper()
+        name = str(data.get("name") or "").strip()
+        sector = str(data.get("sector") or "").strip()
+        period = str(data.get("period") or self.latest_period or "2025/12").strip()
+
+        if not code or not name or not sector:
+            raise ValueError("Şirket kodu, adı ve sektörü zorunludur.")
+
+        cur_assets = float(data.get("current_assets", 0))
+        inventories = float(data.get("inventories", 0))
+        cash = float(data.get("cash", 0))
+        total_assets = float(data.get("total_assets", 0))
+        short_debt = float(data.get("short_term_debt", 0))
+        total_debt = float(data.get("total_debt", 0))
+        equity = float(data.get("equity", 0))
+        net_sales = float(data.get("net_sales", 0))
+        net_profit = float(data.get("net_profit", 0))
+
+        if total_assets <= 0:
+            raise ValueError("Toplam varlıklar sıfırdan büyük olmalıdır.")
+
+        other_cur = max(0.0, cur_assets - cash - inventories)
+        non_cur = max(0.0, total_assets - cur_assets)
+        long_debt = max(0.0, total_debt - short_debt)
+
+        bs = BalanceSheet(
+            cash_and_equivalents=cash,
+            accounts_receivable=other_cur * 0.6,
+            inventories=inventories,
+            other_current_assets=other_cur * 0.4,
+            tangible_assets=non_cur * 0.8,
+            intangible_assets=non_cur * 0.2,
+            other_non_current_assets=0.0,
+            short_term_financial_debt=short_debt * 0.5,
+            short_term_trade_payables=short_debt * 0.5,
+            other_short_term_debt=0.0,
+            long_term_financial_debt=long_debt,
+            other_long_term_debt=0.0,
+            paid_in_capital=equity * 0.6,
+            retained_earnings=equity * 0.4,
+            net_period_profit_bs=0.0
+        )
+        est_cost = max(0.0, net_sales - net_profit) * 0.75
+        est_opex = max(0.0, net_sales - net_profit) * 0.15
+        inc = IncomeStatement(
+            net_sales=net_sales,
+            cost_of_sales=est_cost,
+            operating_expenses=est_opex,
+            financial_expenses=0.0,
+            tax_expenses=0.0,
+            net_profit=net_profit
+        )
+        comp = Company(code=code, name=name, sector=sector, period=period, balance_sheet=bs, income_statement=inc)
+        self.db.save_company(comp)
+        ratios = FinancialRatioCalculator.calculate_all(comp)
+        self.db.save_ratios(comp.code, comp.period, ratios)
+        self.refresh()
+
+        return {
+            "status": "created",
+            "code": code,
+            "name": name,
+            "period": period,
+            "total_companies": len(self.latest_companies)
+        }
+
+    def delete_company(self, company_code: str) -> bool:
+        """Şirketi veritabanından siler ve tüm analiz modellerini anlık yeniler."""
+        deleted = self.db.delete_company(company_code)
+        if deleted:
+            self.refresh()
+        return deleted
+
 
 class FinancialAPIHandler(SimpleHTTPRequestHandler):
     """REST API uçlarını ve güvenli statik dashboard dosyalarını sunan HTTP istek işleyicisi."""
@@ -327,7 +428,7 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
         self.wfile.write(body)
@@ -339,7 +440,7 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
@@ -381,19 +482,32 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
 
         return self._send_json(403, {"error": "Bu kaynağa doğrudan erişim izni yok."})
 
+    def _read_json_body(self) -> Dict[str, Any]:
+        content_length = int(self.headers.get("Content-Length", 0))
+        if content_length <= 0:
+            raise ValueError("Boş istek gövdesi.")
+        raw_body = self.rfile.read(content_length).decode("utf-8")
+        return json.loads(raw_body)
+
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        if path == "/api/analyze":
+        if path in ("/api/analyze", "/api/upload", "/api/companies"):
             try:
-                content_length = int(self.headers.get("Content-Length", 0))
-                if content_length <= 0:
-                    return self._send_json(400, {"error": "Boş istek gövdesi."})
-                raw_body = self.rfile.read(content_length).decode("utf-8")
-                data = json.loads(raw_body)
-                result = self.service.analyze_simulation_payload(data)
-                return self._send_json(200, result)
+                data = self._read_json_body()
+                if path == "/api/analyze":
+                    result = self.service.analyze_simulation_payload(data)
+                    return self._send_json(200, result)
+                if path == "/api/upload":
+                    result = self.service.upload_companies_text(
+                        file_format=data.get("format", ""),
+                        content=data.get("content", "")
+                    )
+                    return self._send_json(201, result)
+                if path == "/api/companies":
+                    result = self.service.create_company_from_payload(data)
+                    return self._send_json(201, result)
             except ValueError as ve:
                 return self._send_json(400, {"error": str(ve)})
             except json.JSONDecodeError:
@@ -402,6 +516,25 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
                 return self._send_json(500, {"error": f"Sunucu hatası: {exc}"})
 
         return self._send_json(404, {"error": f"Bilinmeyen POST uç noktası: {path}"})
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path.startswith("/api/companies/"):
+            code = urllib.parse.unquote(path[len("/api/companies/"):]).strip("/")
+            if not code:
+                return self._send_json(400, {"error": "Silinecek şirket kodu belirtilmelidir."})
+            deleted = self.service.delete_company(code)
+            if not deleted:
+                return self._send_json(404, {"error": f"Şirket bulunamadı: {code}"})
+            return self._send_json(200, {
+                "status": "deleted",
+                "code": code,
+                "total_companies": len(self.service.latest_companies)
+            })
+
+        return self._send_json(404, {"error": f"Bilinmeyen DELETE uç noktası: {path}"})
 
 
 def create_api_server(

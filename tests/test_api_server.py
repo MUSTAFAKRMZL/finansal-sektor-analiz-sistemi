@@ -54,7 +54,7 @@ class TestAPIServer(unittest.TestCase):
         status, data = self._get_json("/api/health")
         self.assertEqual(status, 200)
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["version"], "0.5.0")
+        self.assertEqual(data["version"], "0.6.0")
         self.assertEqual(data["total_companies"], 10)
         self.assertEqual(data["total_period_records"], 30)
         self.assertEqual(data["latest_period"], "2025/12")
@@ -113,6 +113,73 @@ class TestAPIServer(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(f"{self.base_url}/src/models.py")
         self.assertEqual(ctx.exception.code, 403)
+
+    def test_upload_csv_and_delete_company_crud(self):
+        csv_content = (
+            "code,name,sector,period,cash_and_equivalents,accounts_receivable,inventories,"
+            "other_current_assets,tangible_assets,intangible_assets,other_non_current_assets,"
+            "short_term_financial_debt,short_term_trade_payables,other_short_term_debt,"
+            "long_term_financial_debt,other_long_term_debt,paid_in_capital,retained_earnings,"
+            "net_period_profit_bs,net_sales,cost_of_sales,operating_expenses,financial_expenses,"
+            "tax_expenses,net_profit\n"
+            "UPLOAD_CO,Yuklenen Test A.S.,Savunma ve Bilişim,2025/12,5000000,8000000,2000000,"
+            "1000000,10000000,4000000,1000000,3000000,4000000,1000000,5000000,1000000,"
+            "8000000,5000000,4000000,30000000,18000000,5000000,1000000,1000000,4000000\n"
+        )
+        req = urllib.request.Request(
+            f"{self.base_url}/api/upload",
+            data=json.dumps({"format": "csv", "content": csv_content}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.status, 201)
+            res = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(res["uploaded_records"], 1)
+            self.assertIn("UPLOAD_CO", res["company_codes"])
+            self.assertEqual(res["total_companies"], 11)
+
+        # Yüklenen şirketi sil
+        del_req = urllib.request.Request(f"{self.base_url}/api/companies/UPLOAD_CO", method="DELETE")
+        with urllib.request.urlopen(del_req) as del_resp:
+            self.assertEqual(del_resp.status, 200)
+            del_data = json.loads(del_resp.read().decode("utf-8"))
+            self.assertEqual(del_data["status"], "deleted")
+            self.assertEqual(del_data["total_companies"], 10)
+
+        # Tekrar silinmeye çalışıldığında 404 dönmeli
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(urllib.request.Request(f"{self.base_url}/api/companies/UPLOAD_CO", method="DELETE"))
+        self.assertEqual(ctx.exception.code, 404)
+
+    def test_create_company_via_post_and_cleanup(self):
+        payload = {
+            "code": "NEW_CRUD",
+            "name": "Yeni CRUD Teknoloji A.Ş.",
+            "sector": "Savunma ve Bilişim",
+            "current_assets": 20000000,
+            "inventories": 3000000,
+            "cash": 6000000,
+            "total_assets": 45000000,
+            "short_term_debt": 10000000,
+            "total_debt": 18000000,
+            "equity": 27000000,
+            "net_sales": 55000000,
+            "net_profit": 8000000
+        }
+        req = urllib.request.Request(
+            f"{self.base_url}/api/companies",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.status, 201)
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(data["code"], "NEW_CRUD")
+
+        # Temizlik
+        urllib.request.urlopen(urllib.request.Request(f"{self.base_url}/api/companies/NEW_CRUD", method="DELETE"))
 
 
 if __name__ == "__main__":

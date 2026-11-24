@@ -26,5 +26,16 @@ class TestFinancialDataLoader(unittest.TestCase):
         self.assertIn("BIMAS_SIM", codes)
         self.assertIn("FROTO_SIM", codes)
 
+    def test_load_from_csv_text_validation(self):
+        # Eksik zorunlu sütun hata vermeli
+        with self.assertRaises(ValueError):
+            FinancialDataLoader.load_from_csv_text("code,name\nX,Test\n")
+
+    def test_load_from_json_text(self):
+        with open(self.json_path, "r", encoding="utf-8") as f:
+            raw = f.read()
+        companies = FinancialDataLoader.load_from_json_text(raw)
+        self.assertGreater(len(companies), 0)
+
 if __name__ == "__main__":
     unittest.main()
