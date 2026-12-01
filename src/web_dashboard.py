@@ -23,6 +23,7 @@ class DashboardGenerator:
         hybrid_reports: Dict[str, Dict[str, Any]],
         trend_reports: Optional[Dict[str, Any]] = None,
         commentaries: Optional[Dict[str, Any]] = None,
+        cluster_report: Optional[Dict[str, Any]] = None,
         output_path: str = "dashboard.html"
     ) -> str:
         payload = {
@@ -43,6 +44,7 @@ class DashboardGenerator:
             "sector_benchmarks": sector_benchmarks,
             "comparisons": company_comparisons,
             "hybrid_reports": hybrid_reports,
+            "cluster_report": cluster_report or {},
             "trend_reports": trend_reports or {},
             "commentaries": commentaries or {}
         }
@@ -271,11 +273,11 @@ class DashboardGenerator:
 <header>
     <div class="brand">
         <h1>Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi</h1>
-        <p>Yazılım Geliştirme I • Hafta 6 (Faz 2): Canlı CSV/JSON Veri Yükleme, Şirket CRUD Yönetimi & REST API</p>
+        <p>Yazılım Geliştirme I • Hafta 7 (Faz 2): K-Means Kümeleme, 2D Şirket Benzerlik Haritası & REST API</p>
     </div>
     <div class="header-actions">
         <button class="btn-print" onclick="window.print()">🖨️ Şirket Finansal Karnesini Yazdır / PDF</button>
-        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.6.0</div>
+        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.7.0</div>
     </div>
 </header>
 
@@ -471,6 +473,23 @@ class DashboardGenerator:
                 </thead>
                 <tbody id="trendPeriodsTableBody"></tbody>
             </table>
+        </div>
+    </div>
+
+    <!-- Hafta 7 Yeni: K-Means Kümeleme ve 2D Şirket Benzerlik Haritası -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <span class="card-title">🗺️ K-Means Kümeleme ve 2D Şirket Benzerlik Haritası (Scatter Plot)</span>
+                <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">Şirketlerin finansal dayanıklılık ve kârlılık profillerine göre otomatik gruplanması (Noktalara tıklayarak şirketi seçebilirsiniz)</p>
+            </div>
+            <span id="clusterSummaryBadge" class="tag tag-low">K-Means (k=3)</span>
+        </div>
+        <div class="dashboard-grid" style="margin-bottom: 0;">
+            <div style="overflow-x: auto; text-align: center;">
+                <svg id="clusterSvg" width="560" height="330" viewBox="0 0 560 330"></svg>
+            </div>
+            <div id="clusterCardsContainer" style="display: flex; flex-direction: column; gap: 12px;"></div>
         </div>
     </div>
 
@@ -745,6 +764,81 @@ function renderSelectedCompany() {{
 
     drawRadarChart(compReport.comparisons);
     drawBarChart(compReport.comparisons);
+    drawClusterScatterChart(code);
+}}
+
+function drawClusterScatterChart(selectedCode) {{
+    const svg = document.getElementById('clusterSvg');
+    const cardsEl = document.getElementById('clusterCardsContainer');
+    if (!svg || !cardsEl) return;
+
+    const cData = DATA.cluster_report;
+    svg.innerHTML = '';
+    cardsEl.innerHTML = '';
+    if (!cData || !cData.points || cData.points.length === 0) {{
+        cardsEl.innerHTML = '<div style="color: #94a3b8; font-size: 0.85rem;">Kümeleme verisi bulunamadı.</div>';
+        return;
+    }}
+
+    document.getElementById('clusterSummaryBadge').textContent = `K-Means (k=${{cData.k}}) • ${{(cData.points || []).length}} Şirket`;
+
+    const padL = 52, padR = 24, padT = 20, padB = 44;
+    const W = 560, H = 330;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const toX = (val) => padL + (val / 100.0) * plotW;
+    const toY = (val) => padT + plotH - (val / 100.0) * plotH;
+
+    // Arka plan ızgara çizgileri
+    [0, 25, 50, 75, 100].forEach(v => {{
+        const gx = toX(v);
+        const gy = toY(v);
+        svg.innerHTML += `<line x1="${{gx}}" y1="${{padT}}" x2="${{gx}}" y2="${{padT + plotH}}" stroke="#1e293b" stroke-width="1"/>`;
+        svg.innerHTML += `<line x1="${{padL}}" y1="${{gy}}" x2="${{padL + plotW}}" y2="${{gy}}" stroke="#1e293b" stroke-width="1"/>`;
+        svg.innerHTML += `<text x="${{gx}}" y="${{padT + plotH + 16}}" fill="#64748b" font-size="10" text-anchor="middle">${{v}}</text>`;
+        svg.innerHTML += `<text x="${{padL - 10}}" y="${{gy + 3}}" fill="#64748b" font-size="10" text-anchor="end">${{v}}</text>`;
+    }});
+
+    // Eksenler ve başlıklar
+    svg.innerHTML += `<rect x="${{padL}}" y="${{padT}}" width="${{plotW}}" height="${{plotH}}" fill="none" stroke="#334155" stroke-width="1.2"/>`;
+    svg.innerHTML += `<text x="${{padL + plotW / 2}}" y="${{H - 8}}" fill="#94a3b8" font-size="11" text-anchor="middle">${{cData.x_label || 'Finansal Dayanıklılık (0-100)'}}</text>`;
+    svg.innerHTML += `<text x="15" y="${{padT + plotH / 2}}" fill="#94a3b8" font-size="11" text-anchor="middle" transform="rotate(-90 15 ${{padT + plotH / 2}})">${{cData.y_label || 'Kârlılık (0-100)'}}</text>`;
+
+    // Küme merkez halkaları (centroid)
+    (cData.clusters || []).forEach(cl => {{
+        const cx = toX(cl.centroid_x);
+        const cy = toY(cl.centroid_y);
+        svg.innerHTML += `<circle cx="${{cx}}" cy="${{cy}}" r="24" fill="${{cl.color}}" fill-opacity="0.10" stroke="${{cl.color}}" stroke-dasharray="4,3" stroke-width="1.5"/>`;
+    }});
+
+    // Şirket noktaları
+    cData.points.forEach(pt => {{
+        const px = toX(pt.x);
+        const py = toY(pt.y);
+        const isSel = pt.code === selectedCode;
+        if (isSel) {{
+            svg.innerHTML += `<circle cx="${{px}}" cy="${{py}}" r="12" fill="none" stroke="#f8fafc" stroke-width="2"/>`;
+        }}
+        svg.innerHTML += `<circle cx="${{px}}" cy="${{py}}" r="${{isSel ? 8 : 6}}" fill="${{pt.color}}" stroke="#0f172a" stroke-width="1.5" style="cursor: pointer;" onclick="document.getElementById('companySelect').value='${{pt.code}}'; renderSelectedCompany();"><title>${{pt.name}} (${{pt.cluster_name}}) - X:${{pt.x}}, Y:${{pt.y}}</title></circle>`;
+        svg.innerHTML += `<text x="${{px}}" y="${{py - 11}}" fill="${{isSel ? '#ffffff' : '#cbd5e1'}}" font-size="${{isSel ? 11 : 9.5}}" font-weight="${{isSel ? '700' : '500'}}" text-anchor="middle" style="cursor: pointer;" onclick="document.getElementById('companySelect').value='${{pt.code}}'; renderSelectedCompany();">${{pt.code.replace('_SIM', '')}}</text>`;
+    }});
+
+    // Sağ taraftaki küme özet kartları
+    (cData.clusters || []).forEach(cl => {{
+        const memberBadges = (cl.members || []).map(m =>
+            `<span class="tag ${{cl.badge_class}}" style="margin: 2px; cursor: pointer;" onclick="document.getElementById('companySelect').value='${{m}}'; renderSelectedCompany();">${{m}}</span>`
+        ).join('');
+        cardsEl.innerHTML += `
+            <div class="commentary-box" style="border-left: 4px solid ${{cl.color}};">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <strong style="color: ${{cl.color}}; font-size: 0.92rem;">${{cl.name}}</strong>
+                    <span style="font-size: 0.78rem; color: #94a3b8;">${{cl.count}} şirket • Ort. Risk: ${{cl.avg_risk}}</span>
+                </div>
+                <div style="font-size: 0.78rem; color: #94a3b8; margin-bottom: 8px;">Merkez → Dayanıklılık: ${{cl.centroid_x}} | Kârlılık: ${{cl.centroid_y}}</div>
+                <div>${{memberBadges}}</div>
+            </div>
+        `;
+    }});
 }}
 
 function drawRadarChart(comparisons) {{

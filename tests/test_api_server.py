@@ -54,7 +54,7 @@ class TestAPIServer(unittest.TestCase):
         status, data = self._get_json("/api/health")
         self.assertEqual(status, 200)
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["version"], "0.6.0")
+        self.assertEqual(data["version"], "0.7.0")
         self.assertEqual(data["total_companies"], 10)
         self.assertEqual(data["total_period_records"], 30)
         self.assertEqual(data["latest_period"], "2025/12")
@@ -80,6 +80,12 @@ class TestAPIServer(unittest.TestCase):
         status, data = self._get_json("/api/sectors")
         self.assertEqual(status, 200)
         self.assertIn("Savunma ve Bilişim", data["sectors"])
+
+    def test_clusters_endpoint(self):
+        status, data = self._get_json("/api/clusters")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["k"], 3)
+        self.assertEqual(len(data["points"]), 10)
 
     def test_post_analyze_simulation(self):
         payload = {

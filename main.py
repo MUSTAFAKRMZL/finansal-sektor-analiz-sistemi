@@ -1,8 +1,8 @@
 """
 main.py
 Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi
-Hafta 6 (v0.6.0 - Faz 2): Tarayıcıdan Canlı CSV/JSON Dosya Yükleme, Şirket Ekleme/Silme (CRUD),
-Canlı REST API ve Otomatik Model Yenileme.
+Hafta 7 (v0.7.0 - Faz 2): K-Means Kümeleme Algoritması, 2D Şirket Benzerlik Haritası (Scatter Plot),
+Canlı CSV/JSON Dosya Yükleme ve REST API.
 """
 import os
 import sys
@@ -11,6 +11,7 @@ from src.ratios import FinancialRatioCalculator
 from src.sector_analysis import SectorAnalyzer
 from src.anomaly_detector import FinancialAnomalyDetector
 from src.ml_anomaly import HybridAnomalyEngine
+from src.clustering import KMeansClusterer
 from src.trend_analysis import TrendAnalyzer
 from src.executive_commentary import FinancialCommentaryEngine
 from src.database import DatabaseManager
@@ -32,8 +33,8 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     print("=" * 96)
-    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.6.0)  ")
-    print("  Yazılım Geliştirme I - Hafta 6 (Faz 2): Canlı Veri Yükleme (CSV/JSON) & Şirket CRUD Yönetimi  ")
+    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.7.0)  ")
+    print("  Yazılım Geliştirme I - Hafta 7 (Faz 2): K-Means Kümeleme & 2D Şirket Benzerlik Haritası  ")
     print("=" * 96)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -84,13 +85,21 @@ def main():
         db_record["risk_level"] = h_rep["hybrid_risk_level"]
         db.save_anomaly_result(comp.code, comp.period, db_record)
 
-    # 5. Hafta 4: Çok Dönemli Tarihsel Zaman Serisi & Altman Z-Score Analizi
-    print("[5] 3 Yıllık Zaman Serisi (Trend), CAGR ve Altman Z-Score iflas modelleri hesaplanıyor...")
+    # 5. Hafta 7: K-Means Kümeleme ve 2D Benzerlik Haritası
+    print("[5] K-Means kümeleme algoritması ile şirketler finansal profillerine göre gruplanıyor...")
+    cluster_report = KMeansClusterer(n_clusters=3).fit_predict(
+        companies=latest_companies,
+        company_ratios=analyzer.company_ratios,
+        hybrid_reports=hybrid_reports
+    )
+
+    # 6. Çok Dönemli Tarihsel Zaman Serisi & Altman Z-Score Analizi
+    print("[6] 3 Yıllık Zaman Serisi (Trend), CAGR ve Altman Z-Score iflas modelleri hesaplanıyor...")
     trend_engine = TrendAnalyzer(all_companies)
     trend_reports = trend_engine.analyze_all()
 
-    # 6. Hafta 4: Akıllı Finansal Yorum ve Yönetici Özeti Üretimi
-    print("[6] Akıllı Finansal Yorum Asistanı (Doğal Dil Raporlayıcı) çalıştırılıyor...")
+    # 7. Akıllı Finansal Yorum ve Yönetici Özeti Üretimi
+    print("[7] Akıllı Finansal Yorum Asistanı (Doğal Dil Raporlayıcı) çalıştırılıyor...")
     commentaries = FinancialCommentaryEngine.generate_all(
         companies=latest_companies,
         company_comparisons=company_comparisons,
@@ -99,7 +108,7 @@ def main():
         company_ratios=analyzer.company_ratios
     )
 
-    # 7. İnteraktif Görsel Analiz Ekranı (HTML5 + SVG + Trend + Yorum Asistanı + Yazdır/PDF)
+    # 8. İnteraktif Görsel Analiz Ekranı (HTML5 + SVG Radar, Bar, K-Means 2D Harita + Yazdır/PDF)
     out_html = DashboardGenerator.export_dashboard(
         companies=latest_companies,
         sector_benchmarks=analyzer.sector_benchmarks,
@@ -107,9 +116,10 @@ def main():
         hybrid_reports=hybrid_reports,
         trend_reports=trend_reports,
         commentaries=commentaries,
+        cluster_report=cluster_report,
         output_path=dashboard_path
     )
-    print(f"[7] İnteraktif Görsel Analiz Ekranı üretildi: {out_html}")
+    print(f"[8] İnteraktif Görsel Analiz Ekranı üretildi: {out_html}")
 
     # 8. Konsol Özet Tablosu
     print("\n" + "=" * 96)

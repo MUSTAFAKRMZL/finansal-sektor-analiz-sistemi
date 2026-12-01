@@ -1,4 +1,4 @@
-# Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi (v0.6.0)
+# Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi (v0.7.0)
 
 Bu proje, şirketlerin bilanço ve gelir tablosu verilerini kullanarak finansal oranlarını otomatik olarak hesaplayan, sektör ortalamaları ve medyanları ile karşılaştıran, Min-Max veri normalizasyonu ve makine öğrenmesi (`Isolation Forest` + `k-NN`) ile olağandışı sapmaları tespit eden, 3 yıllık zaman serisi trend analizi ve **Altman Z-Score** iflas tahmin modeli yürüten, doğal dil tabanlı **Akıllı Finansal Yorum Asistanı**, canlı **REST API** sunucusu ve tek tıkla yazdırılabilir/PDF şirket karnesi sunan interaktif bir karar destek platformudur.
 
@@ -13,6 +13,7 @@ Bu proje, şirketlerin bilanço ve gelir tablosu verilerini kullanarak finansal 
 ### Faz 2: Kurumsal & İleri Analitik Modüller (11 Haftalık Genişletilmiş Plan)
 - **Hafta 5:** SQLite'dan dinamik nesne geri yükleme (`load_companies_from_db`), sıfır bağımlılıklı çoklu iş parçacıklı canlı **REST API** sunucusu (`src/api_server.py`), `/api/health`, `/api/companies`, `/api/sectors`, `POST /api/analyze` uç noktaları ve Web Dashboard ile canlı API haberleşmesi.
 - **Hafta 6:** Tarayıcıdan canlı CSV/JSON dosya yükleme (`POST /api/upload`), formdan kalıcı şirket ekleme (`POST /api/companies`), şirket silme (`DELETE /api/companies/{code}`), SQLite ilişkisel silme (`delete_company`) ve veri değiştikçe ML/sektör modellerinin canlı yenilenmesi (`service.refresh()`).
+- **Hafta 7:** Saf Python **K-Means kümeleme** algoritması (`src/clustering.py`), şirketleri 3 finansal profile (*Güçlü*, *Dengeli*, *Yüksek Riskli*) ayıran 2D benzerlik haritası (SVG Scatter Plot) ve `GET /api/clusters` uç noktası.
 
 ## Kurulum ve Çalıştırma
 
@@ -25,19 +26,20 @@ python main.py
 # Canlı REST API & Web Dashboard sunucusunu (http://127.0.0.1:8080/dashboard.html) başlatmak için:
 python main.py --serve
 
-# Tüm birim ve REST API testlerini (27 test) çalıştırmak için:
+# Tüm birim ve REST API testlerini (32 test) çalıştırmak için:
 python -m unittest discover tests
 ```
 
 ## REST API Uç Noktaları (`python main.py --serve`)
-- `GET /api/health` — Sunucu sağlığı, sürüm (`v0.6.0`), veritabanı kayıt istatistikleri
-- `GET /api/dashboard-data` — Tüm şirket, benchmark, trend ve yapay zekâ yorum verileri
+- `GET /api/health` — Sunucu sağlığı, sürüm (`v0.7.0`), veritabanı kayıt istatistikleri
+- `GET /api/dashboard-data` — Tüm şirket, benchmark, kümeleme, trend ve yapay zekâ yorum verileri
 - `GET /api/companies` — Şirket özet listesi ve hibrit risk sıralaması
 - `GET /api/companies/{code}` — Tekil şirket detaylı bilançosu, rasyoları ve karnesi
 - `POST /api/companies` — Formdan girilen yeni şirketi SQLite veritabanına kalıcı kaydetme
 - `DELETE /api/companies/{code}` — Şirketi ve bağlı tüm kayıtlarını silip analizleri anlık yenileme
 - `POST /api/upload` — Tarayıcıdan seçilen CSV/JSON dosyasını doğrulayıp veritabanına yükleme
 - `GET /api/sectors` — Sektör bazlı ortalama, medyan ve standart sapma benchmarkları
+- `GET /api/clusters` — K-Means kümeleme sonuçları ve 2D benzerlik haritası koordinatları
 - `POST /api/analyze` — Ham bilanço/gelir tablosu göndererek Python motorlarında gerçek zamanlı analiz
 
 ## Proje Mimarisi
@@ -46,6 +48,7 @@ python -m unittest discover tests
 - `src/sector_analysis.py`: Sektör ortalaması, medyan, standart sapma ve Z-Score kıyaslama modülü
 - `src/anomaly_detector.py`: Z-Score, çok boyutlu Öklid mesafesi ve finansal iflas eşikleri motoru
 - `src/ml_anomaly.py`: Min-Max Normalizasyon, Isolation Forest (100 ağaç), k-NN ve Hibrit Risk Motoru
+- `src/clustering.py`: K-Means kümeleme algoritması ve 2D finansal benzerlik haritası koordinat motoru
 - `src/trend_analysis.py`: 3 yıllık çok dönemli zaman serisi, CAGR büyüme oranları ve Altman Z-Score iflas modeli
 - `src/executive_commentary.py`: Akıllı Finansal Yorum Asistanı, güçlü/zayıf yönler ve CFO seviyesi aksiyon önerileri
 - `src/data_loader.py`: CSV ve JSON finansal tablo okuyucu ve şema doğrulayıcı
@@ -53,4 +56,4 @@ python -m unittest discover tests
 - `src/api_server.py`: ThreadingHTTPServer tabanlı güvenli REST API sunucusu ve `FinancialAnalysisService`
 - `src/web_dashboard.py`: Canlı API destekli HTML5/SVG Radar & Bar grafikli görsel analiz ekranı
 - `dashboard.html`: Hem çevrimdışı (`file://`) hem de canlı API modunda çalışan Web Dashboard
-- `tests/`: 27 adet birim ve REST API entegrasyon testi (%100 Başarılı)
+- `tests/`: 32 adet birim ve REST API entegrasyon testi (%100 Başarılı)

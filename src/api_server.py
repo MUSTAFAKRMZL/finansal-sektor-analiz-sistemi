@@ -18,6 +18,7 @@ from src.ratios import FinancialRatioCalculator
 from src.sector_analysis import SectorAnalyzer
 from src.anomaly_detector import FinancialAnomalyDetector
 from src.ml_anomaly import HybridAnomalyEngine
+from src.clustering import KMeansClusterer
 from src.trend_analysis import TrendAnalyzer
 from src.executive_commentary import FinancialCommentaryEngine
 
@@ -25,7 +26,7 @@ from src.executive_commentary import FinancialCommentaryEngine
 class FinancialAnalysisService:
     """Veritabanından tüm analiz pipeline'ını çalıştıran ve API uçlarına veri sağlayan servis katmanı."""
 
-    VERSION = "0.6.0"
+    VERSION = "0.7.0"
 
     def __init__(self, db_path: str = "financial_analysis.db"):
         self.db_path = db_path
@@ -38,6 +39,7 @@ class FinancialAnalysisService:
         self.comparisons: Dict[str, Any] = {}
         self.base_risks: Dict[str, Any] = {}
         self.hybrid_reports: Dict[str, Any] = {}
+        self.cluster_report: Dict[str, Any] = {}
         self.trend_reports: Dict[str, Any] = {}
         self.commentaries: Dict[str, Any] = {}
         self.refresh()
@@ -52,6 +54,7 @@ class FinancialAnalysisService:
             self.comparisons = {}
             self.base_risks = {}
             self.hybrid_reports = {}
+            self.cluster_report = {}
             self.trend_reports = {}
             self.commentaries = {}
             return
@@ -72,6 +75,12 @@ class FinancialAnalysisService:
             companies=self.latest_companies,
             company_ratios=self.analyzer.company_ratios,
             base_risk_reports=self.base_risks
+        )
+
+        self.cluster_report = KMeansClusterer(n_clusters=3).fit_predict(
+            companies=self.latest_companies,
+            company_ratios=self.analyzer.company_ratios,
+            hybrid_reports=self.hybrid_reports
         )
 
         self.trend_reports = TrendAnalyzer(self.all_companies).analyze_all()
@@ -114,6 +123,7 @@ class FinancialAnalysisService:
             "sector_benchmarks": self.analyzer.sector_benchmarks if self.analyzer else {},
             "comparisons": self.comparisons,
             "hybrid_reports": self.hybrid_reports,
+            "cluster_report": self.cluster_report,
             "trend_reports": self.trend_reports,
             "commentaries": self.commentaries
         }
@@ -468,6 +478,9 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/sectors":
             return self._send_json(200, {"sectors": self.service.get_sectors_payload()})
+
+        if path == "/api/clusters":
+            return self._send_json(200, self.service.cluster_report)
 
         if path.startswith("/api/"):
             return self._send_json(404, {"error": f"Bilinmeyen API uç noktası: {path}"})
