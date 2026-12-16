@@ -54,7 +54,7 @@ class TestAPIServer(unittest.TestCase):
         status, data = self._get_json("/api/health")
         self.assertEqual(status, 200)
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["version"], "0.7.0")
+        self.assertEqual(data["version"], "0.8.0")
         self.assertEqual(data["total_companies"], 10)
         self.assertEqual(data["total_period_records"], 30)
         self.assertEqual(data["latest_period"], "2025/12")
@@ -186,6 +186,38 @@ class TestAPIServer(unittest.TestCase):
 
         # Temizlik
         urllib.request.urlopen(urllib.request.Request(f"{self.base_url}/api/companies/NEW_CRUD", method="DELETE"))
+
+    def test_compare_and_portfolio_endpoints(self):
+        cmp_req = urllib.request.Request(
+            f"{self.base_url}/api/compare",
+            data=json.dumps({"codes": ["LOGOS_SIM", "ASELS_SIM", "RISKY_TECH"]}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(cmp_req) as resp:
+            self.assertEqual(resp.status, 200)
+            cmp_data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(len(cmp_data["compared_codes"]), 3)
+            self.assertIn("overall_winner", cmp_data)
+
+        port_req = urllib.request.Request(
+            f"{self.base_url}/api/portfolio",
+            data=json.dumps({
+                "allocations": [
+                    {"code": "ASELS_SIM", "weight": 40},
+                    {"code": "BIMAS_SIM", "weight": 35},
+                    {"code": "FROTO_SIM", "weight": 25}
+                ]
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(port_req) as resp:
+            self.assertEqual(resp.status, 200)
+            port_data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(port_data["holding_count"], 3)
+            self.assertIn("weighted_hybrid_risk", port_data)
+            self.assertEqual(len(port_data["sector_distribution"]), 3)
 
 
 if __name__ == "__main__":

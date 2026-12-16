@@ -1,8 +1,8 @@
 """
 main.py
 Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi
-Hafta 7 (v0.7.0 - Faz 2): K-Means Kümeleme Algoritması, 2D Şirket Benzerlik Haritası (Scatter Plot),
-Canlı CSV/JSON Dosya Yükleme ve REST API.
+Hafta 8 (v0.8.0 - Faz 2): Çoklu Şirket Kafa Kafaya Kıyaslama, Yatırım Portföyü Risk Analizi,
+K-Means Kümeleme, Canlı CSV/JSON Dosya Yükleme ve REST API.
 """
 import os
 import sys
@@ -33,8 +33,8 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     print("=" * 96)
-    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.7.0)  ")
-    print("  Yazılım Geliştirme I - Hafta 7 (Faz 2): K-Means Kümeleme & 2D Şirket Benzerlik Haritası  ")
+    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.8.0)  ")
+    print("  Yazılım Geliştirme I - Hafta 8 (Faz 2): Çoklu Şirket Kıyaslama & Portföy Risk Analizi  ")
     print("=" * 96)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))

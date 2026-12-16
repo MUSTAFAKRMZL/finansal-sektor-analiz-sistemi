@@ -1,9 +1,8 @@
 """
 src/api_server.py
-Hafta 6 (v0.6.0): Canlı Web Sunucusu, REST API, Dosya Yükleme (CSV/JSON) ve Şirket CRUD Katmanı.
+Hafta 8 (v0.8.0): Canlı Web Sunucusu, REST API, Dosya Yükleme, CRUD, K-Means Kümeleme,
+Çoklu Şirket Kafa Kafaya Kıyaslama ve Portföy Risk Analizi Katmanı.
 SQLite veritabanından beslenen sıfır dış bağımlılıklı ThreadingHTTPServer tabanlı REST API.
-Dashboard ön yüzünün sunucuyla canlı haberleşmesini, tarayıcıdan yeni şirket/dosya eklenip
-silinmesini ve analiz modellerinin anlık yenilenmesini sağlar.
 """
 import os
 import json
@@ -19,6 +18,7 @@ from src.sector_analysis import SectorAnalyzer
 from src.anomaly_detector import FinancialAnomalyDetector
 from src.ml_anomaly import HybridAnomalyEngine
 from src.clustering import KMeansClusterer
+from src.portfolio_comparison import CompanyComparator, PortfolioRiskAnalyzer
 from src.trend_analysis import TrendAnalyzer
 from src.executive_commentary import FinancialCommentaryEngine
 
@@ -26,7 +26,7 @@ from src.executive_commentary import FinancialCommentaryEngine
 class FinancialAnalysisService:
     """Veritabanından tüm analiz pipeline'ını çalıştıran ve API uçlarına veri sağlayan servis katmanı."""
 
-    VERSION = "0.7.0"
+    VERSION = "0.8.0"
 
     def __init__(self, db_path: str = "financial_analysis.db"):
         self.db_path = db_path
@@ -415,6 +415,32 @@ class FinancialAnalysisService:
             self.refresh()
         return deleted
 
+    def compare_companies_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """2 veya 3 şirketi yan yana kıyaslar."""
+        codes = data.get("codes")
+        if not isinstance(codes, list):
+            raise ValueError("'codes' alanı 2 veya 3 şirket kodu içeren bir liste olmalıdır.")
+        return CompanyComparator.compare(
+            company_codes=codes,
+            companies=self.latest_companies,
+            company_ratios=self.analyzer.company_ratios if self.analyzer else {},
+            hybrid_reports=self.hybrid_reports,
+            trend_reports=self.trend_reports
+        )
+
+    def analyze_portfolio_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Seçilen şirket ve ağırlıklardan oluşan portföyün toplam riskini hesaplar."""
+        allocations = data.get("allocations")
+        if not isinstance(allocations, list):
+            raise ValueError("'allocations' alanı şirket kodu ve ağırlık içeren bir liste olmalıdır.")
+        return PortfolioRiskAnalyzer.analyze(
+            allocations=allocations,
+            companies=self.latest_companies,
+            company_ratios=self.analyzer.company_ratios if self.analyzer else {},
+            hybrid_reports=self.hybrid_reports,
+            trend_reports=self.trend_reports
+        )
+
 
 class FinancialAPIHandler(SimpleHTTPRequestHandler):
     """REST API uçlarını ve güvenli statik dashboard dosyalarını sunan HTTP istek işleyicisi."""
@@ -506,7 +532,7 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        if path in ("/api/analyze", "/api/upload", "/api/companies"):
+        if path in ("/api/analyze", "/api/upload", "/api/companies", "/api/compare", "/api/portfolio"):
             try:
                 data = self._read_json_body()
                 if path == "/api/analyze":
@@ -521,6 +547,12 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
                 if path == "/api/companies":
                     result = self.service.create_company_from_payload(data)
                     return self._send_json(201, result)
+                if path == "/api/compare":
+                    result = self.service.compare_companies_payload(data)
+                    return self._send_json(200, result)
+                if path == "/api/portfolio":
+                    result = self.service.analyze_portfolio_payload(data)
+                    return self._send_json(200, result)
             except ValueError as ve:
                 return self._send_json(400, {"error": str(ve)})
             except json.JSONDecodeError:

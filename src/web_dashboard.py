@@ -273,11 +273,11 @@ class DashboardGenerator:
 <header>
     <div class="brand">
         <h1>Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi</h1>
-        <p>Yazılım Geliştirme I • Hafta 7 (Faz 2): K-Means Kümeleme, 2D Şirket Benzerlik Haritası & REST API</p>
+        <p>Yazılım Geliştirme I • Hafta 8 (Faz 2): Çoklu Şirket Kıyaslama, Portföy Risk Analizi, K-Means & REST API</p>
     </div>
     <div class="header-actions">
         <button class="btn-print" onclick="window.print()">🖨️ Şirket Finansal Karnesini Yazdır / PDF</button>
-        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.7.0</div>
+        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.8.0</div>
     </div>
 </header>
 
@@ -493,6 +493,61 @@ class DashboardGenerator:
         </div>
     </div>
 
+    <!-- Hafta 8 Yeni: Çoklu Şirket Kafa Kafaya Kıyaslama & Yatırım Portföyü Risk Analizi -->
+    <div class="card" style="margin-top: 24px;">
+        <div class="card-header">
+            <div>
+                <span class="card-title">⚖️ Çoklu Şirket Kafa Kafaya Kıyaslama & Yatırım Portföyü Risk Analizi</span>
+                <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">2 veya 3 şirketi tüm finansal rasyolarıyla yan yana kıyaslayın ve ağırlıklı portföy riskini anında hesaplayın</p>
+            </div>
+            <span id="portfolioRiskBadge" class="tag tag-low">Portföy Hazır</span>
+        </div>
+        <div class="sim-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));">
+            <div class="control-group"><label>1. Şirket</label><select id="cmpCompany1"></select></div>
+            <div class="control-group"><label>1. Ağırlık (%)</label><input type="number" id="cmpWeight1" value="40" min="0" max="100"></div>
+            <div class="control-group"><label>2. Şirket</label><select id="cmpCompany2"></select></div>
+            <div class="control-group"><label>2. Ağırlık (%)</label><input type="number" id="cmpWeight2" value="35" min="0" max="100"></div>
+            <div class="control-group"><label>3. Şirket (İsteğe Bağlı)</label><select id="cmpCompany3"></select></div>
+            <div class="control-group"><label>3. Ağırlık (%)</label><input type="number" id="cmpWeight3" value="25" min="0" max="100"></div>
+        </div>
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px;">
+            <button class="btn-primary" onclick="runComparisonAndPortfolio()">⚖️ Şirketleri Kıyasla ve Portföy Riskini Hesapla</button>
+            <span id="compareWinnerText" style="font-size: 0.9rem; color: var(--accent-green); font-weight: 600;"></span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px;">
+            <div class="score-pill">
+                <div class="lbl">Ağırlıklı Portföy Riski</div>
+                <div class="val" id="valPortRisk" style="color: var(--accent-blue);">0.0 / 100</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">Portföy Ort. Altman Z</div>
+                <div class="val" id="valPortAltman" style="color: var(--accent-green);">0.00</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">Sektör Çeşitlendirme Puanı</div>
+                <div class="val" id="valPortDiv" style="color: var(--accent-indigo);">0 / 100</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">En Büyük Risk Kaynağı</div>
+                <div class="val" id="valPortTopRisk" style="font-size: 1.05rem; color: var(--accent-amber);">-</div>
+            </div>
+        </div>
+        <div id="portfolioAdviceBox" style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25); border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; font-size: 0.88rem; color: #e2e8f0;"></div>
+        <div style="overflow-x: auto;">
+            <table>
+                <thead>
+                    <tr id="compareTableHead">
+                        <th>Finansal Gösterge</th>
+                        <th>Şirket 1</th>
+                        <th>Şirket 2</th>
+                        <th>En İyi</th>
+                    </tr>
+                </thead>
+                <tbody id="compareTableBody"></tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- Canlı Yeni Şirket Bilanço Simülatörü -->
     <div class="card" style="margin-bottom: 24px;">
         <div class="card-header">
@@ -627,8 +682,10 @@ async function initDashboard() {{
     }});
 
     populateCompanySelect('ALL');
+    populateCompareSelectors();
     renderAllCompaniesTable();
     renderSelectedCompany();
+    runComparisonAndPortfolio();
 }}
 
 function populateCompanySelect(sectorFilter) {{
@@ -987,8 +1044,10 @@ async function refreshDashboardFromAPI() {{
         const opt2 = document.createElement('option'); opt2.value = s; opt2.textContent = s; simSector.appendChild(opt2);
     }});
     populateCompanySelect('ALL');
+    populateCompareSelectors();
     renderAllCompaniesTable();
     renderSelectedCompany();
+    runComparisonAndPortfolio();
 }}
 
 async function uploadFinancialFile() {{
@@ -1153,6 +1212,173 @@ async function runLiveSimulation() {{
 }}
 
 window.addEventListener('DOMContentLoaded', initDashboard);
+
+function populateCompareSelectors() {{
+    const s1 = document.getElementById('cmpCompany1');
+    const s2 = document.getElementById('cmpCompany2');
+    const s3 = document.getElementById('cmpCompany3');
+    if (!s1 || !s2 || !s3) return;
+    s1.innerHTML = '';
+    s2.innerHTML = '';
+    s3.innerHTML = '<option value="">-- Seçilmedi (2 Şirket) --</option>';
+    DATA.companies.forEach((c) => {{
+        const label = `[${{c.code}}] ${{c.name}}`;
+        [s1, s2, s3].forEach((sel) => {{
+            const opt = document.createElement('option');
+            opt.value = c.code;
+            opt.textContent = label;
+            sel.appendChild(opt);
+        }});
+    }});
+    if (DATA.companies.length >= 1) s1.value = DATA.companies[0].code;
+    if (DATA.companies.length >= 2) s2.value = DATA.companies[1].code;
+    if (DATA.companies.length >= 3) s3.value = DATA.companies[2].code;
+}}
+
+function formatCompareValue(val, fmt) {{
+    if (val === null || val === undefined) return '-';
+    if (fmt === 'pct') return '%' + (val * 100).toFixed(1);
+    if (fmt === 'score') return val.toFixed(1) + ' / 100';
+    return val.toFixed(2);
+}}
+
+function computeLocalComparison(codes) {{
+    const metricDefs = [
+        {{ key: 'current_ratio', label: 'Cari Oran', higher: true, fmt: 'ratio' }},
+        {{ key: 'acid_test_ratio', label: 'Asit-Test Oranı', higher: true, fmt: 'ratio' }},
+        {{ key: 'financial_leverage', label: 'Finansal Kaldıraç', higher: false, fmt: 'ratio' }},
+        {{ key: 'equity_ratio', label: 'Özkaynak Oranı', higher: true, fmt: 'pct' }},
+        {{ key: 'net_profit_margin', label: 'Net Kâr Marjı', higher: true, fmt: 'pct' }},
+        {{ key: 'roe', label: 'Özkaynak Kârlılığı (ROE)', higher: true, fmt: 'pct' }},
+        {{ key: 'roa', label: 'Aktif Kârlılığı (ROA)', higher: true, fmt: 'pct' }},
+        {{ key: 'altman_z', label: 'Altman Z-Score', higher: true, fmt: 'ratio' }},
+        {{ key: 'hybrid_risk_score', label: 'Hibrit Risk Puanı', higher: false, fmt: 'score' }}
+    ];
+    const winCounts = {{}};
+    codes.forEach(c => winCounts[c] = 0);
+    const companies = codes.map(c => DATA.companies.find(x => x.code === c)).filter(Boolean);
+    const metrics = metricDefs.map(m => {{
+        const values = {{}};
+        codes.forEach(code => {{
+            if (m.key === 'hybrid_risk_score') {{
+                values[code] = (DATA.hybrid_reports[code] || {{}}).hybrid_risk_score ?? 0;
+            }} else if (m.key === 'altman_z') {{
+                values[code] = (DATA.trend_reports[code] || {{}}).latest_altman ?? 0;
+            }} else {{
+                const arr = (DATA.comparisons[code] || {{}}).comparisons || [];
+                const found = arr.find(x => x.metric === m.key);
+                values[code] = found ? found.company_value : null;
+            }}
+        }});
+        const valid = codes.filter(c => values[c] !== null && values[c] !== undefined);
+        let best = null;
+        if (valid.length) {{
+            best = valid.reduce((a, b) => (m.higher ? (values[b] > values[a] ? b : a) : (values[b] < values[a] ? b : a)));
+            winCounts[best] += 1;
+        }}
+        return {{ key: m.key, label: m.label, format: m.fmt, values, best_code: best }};
+    }});
+    const winner = codes.reduce((a, b) => winCounts[b] > winCounts[a] ? b : a);
+    const wComp = DATA.companies.find(x => x.code === winner);
+    return {{ compared_codes: codes, companies, metrics, win_counts: winCounts, overall_winner: winner, overall_winner_name: wComp ? wComp.name : winner }};
+}}
+
+function computeLocalPortfolio(allocations) {{
+    const totalW = allocations.reduce((s, a) => s + a.weight, 0) || 1;
+    let wRisk = 0, wAlt = 0, hhiC = 0;
+    const secW = {{}};
+    let topCode = allocations[0].code, topContrib = -1;
+    allocations.forEach(a => {{
+        const w = a.weight / totalW;
+        const comp = DATA.companies.find(x => x.code === a.code);
+        const r = (DATA.hybrid_reports[a.code] || {{}}).hybrid_risk_score || 0;
+        const alt = (DATA.trend_reports[a.code] || {{}}).latest_altman || 0;
+        const contrib = r * w;
+        if (contrib > topContrib) {{ topContrib = contrib; topCode = a.code; }}
+        wRisk += contrib;
+        wAlt += alt * w;
+        hhiC += w * w;
+        if (comp) secW[comp.sector] = (secW[comp.sector] || 0) + w;
+    }});
+    const hhiS = Object.values(secW).reduce((s, v) => s + v * v, 0);
+    const divScore = Math.max(0, Math.min(100, ((1 - hhiC) * 60 + (1 - hhiS) * 40) * 1.45));
+    const level = wRisk >= 55 ? 'Yüksek Riskli Portföy' : (wRisk >= 28 ? 'Orta Riskli / Dengeli Portföy' : 'Düşük Riskli / Güvenli Portföy');
+    const badge = wRisk >= 55 ? 'tag-high' : (wRisk >= 28 ? 'tag-med' : 'tag-low');
+    const secSummary = Object.entries(secW).map(([k, v]) => `${{k}} (%${{(v*100).toFixed(0)}})`).join(' · ');
+    return {{
+        weighted_hybrid_risk: wRisk,
+        weighted_altman_z: wAlt,
+        diversification_score: divScore,
+        top_risk_contributor: topCode,
+        portfolio_risk_level: level,
+        badge_class: badge,
+        advice: `Sektör Dağılımı: ${{secSummary}}. En yüksek risk katkısı ${{topCode}} pozisyonundan gelmektedir.`
+    }};
+}}
+
+async function runComparisonAndPortfolio() {{
+    const c1 = document.getElementById('cmpCompany1')?.value;
+    const c2 = document.getElementById('cmpCompany2')?.value;
+    const c3 = document.getElementById('cmpCompany3')?.value;
+    const w1 = parseFloat(document.getElementById('cmpWeight1')?.value) || 0;
+    const w2 = parseFloat(document.getElementById('cmpWeight2')?.value) || 0;
+    const w3 = parseFloat(document.getElementById('cmpWeight3')?.value) || 0;
+
+    const rawPairs = [[c1, w1], [c2, w2], [c3, w3]].filter(([c]) => c);
+    const codes = [];
+    const allocations = [];
+    rawPairs.forEach(([c, w]) => {{
+        if (!codes.includes(c)) {{
+            codes.push(c);
+            allocations.push({{ code: c, weight: w > 0 ? w : 10 }});
+        }}
+    }});
+    if (codes.length < 2) {{
+        document.getElementById('compareWinnerText').textContent = '⚠ Lütfen en az 2 farklı şirket seçiniz.';
+        return;
+    }}
+
+    let cmpData, portData;
+    if (API_CONNECTED) {{
+        try {{
+            const [r1, r2] = await Promise.all([
+                fetch('/api/compare', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ codes }}) }}),
+                fetch('/api/portfolio', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ allocations }}) }})
+            ]);
+            if (r1.ok && r2.ok) {{
+                cmpData = await r1.json();
+                portData = await r2.json();
+            }}
+        }} catch (e) {{
+            console.warn('Kıyaslama API çağrısı başarısız, yerel hesaplama kullanılıyor:', e);
+        }}
+    }}
+    if (!cmpData) cmpData = computeLocalComparison(codes);
+    if (!portData) portData = computeLocalPortfolio(allocations);
+
+    document.getElementById('compareWinnerText').textContent = `🏆 Genel Kıyaslama Lideri: ${{cmpData.overall_winner_name}} [${{cmpData.overall_winner}}] (${{cmpData.win_counts[cmpData.overall_winner]}} / ${{cmpData.metrics.length}} metrikte lider)`;
+    document.getElementById('valPortRisk').textContent = `${{portData.weighted_hybrid_risk.toFixed(1)}} / 100`;
+    document.getElementById('valPortAltman').textContent = portData.weighted_altman_z.toFixed(2);
+    document.getElementById('valPortDiv').textContent = `${{portData.diversification_score.toFixed(1)}} / 100`;
+    document.getElementById('valPortTopRisk').textContent = portData.top_risk_contributor;
+    const pBadge = document.getElementById('portfolioRiskBadge');
+    pBadge.textContent = portData.portfolio_risk_level;
+    pBadge.className = 'tag ' + (portData.badge_class || 'tag-low');
+    document.getElementById('portfolioAdviceBox').textContent = '💼 Portföy Özeti: ' + portData.advice;
+
+    const head = document.getElementById('compareTableHead');
+    head.innerHTML = '<th>Finansal Gösterge</th>' + cmpData.compared_codes.map(c => `<th>${{c}}</th>`).join('') + '<th>Lider</th>';
+    const tbody = document.getElementById('compareTableBody');
+    tbody.innerHTML = '';
+    cmpData.metrics.forEach(m => {{
+        const cols = cmpData.compared_codes.map(c => {{
+            const isBest = m.best_code === c;
+            const style = isBest ? 'color: #34d399; font-weight: 700;' : '';
+            return `<td style="${{style}}">${{formatCompareValue(m.values[c], m.format)}}${{isBest ? ' 🏆' : ''}}</td>`;
+        }}).join('');
+        tbody.innerHTML += `<tr><td><strong>${{m.label}}</strong></td>${{cols}}<td><span class="tag tag-low">${{m.best_code || '-'}}</span></td></tr>`;
+    }});
+}}
 </script>
 </body>
 </html>
