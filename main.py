@@ -1,8 +1,8 @@
 """
 main.py
 Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi
-Hafta 8 (v0.8.0 - Faz 2): Çoklu Şirket Kafa Kafaya Kıyaslama, Yatırım Portföyü Risk Analizi,
-K-Means Kümeleme, Canlı CSV/JSON Dosya Yükleme ve REST API.
+Hafta 9 (v0.9.0 - Faz 2): DuPont ROE Ayrıştırması, AAA–CCC Kurumsal Kredi Notu Motoru,
+Çoklu Şirket Kıyaslama, Portföy Risk Analizi, K-Means Kümeleme ve REST API.
 """
 import os
 import sys
@@ -12,6 +12,7 @@ from src.sector_analysis import SectorAnalyzer
 from src.anomaly_detector import FinancialAnomalyDetector
 from src.ml_anomaly import HybridAnomalyEngine
 from src.clustering import KMeansClusterer
+from src.credit_dupont import DuPontAnalyzer, CreditRatingEngine
 from src.trend_analysis import TrendAnalyzer
 from src.executive_commentary import FinancialCommentaryEngine
 from src.database import DatabaseManager
@@ -33,8 +34,8 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     print("=" * 96)
-    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.8.0)  ")
-    print("  Yazılım Geliştirme I - Hafta 8 (Faz 2): Çoklu Şirket Kıyaslama & Portföy Risk Analizi  ")
+    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.9.0)  ")
+    print("  Yazılım Geliştirme I - Hafta 9 (Faz 2): DuPont ROE Analizi & AAA-CCC Kredi Notu  ")
     print("=" * 96)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -108,7 +109,17 @@ def main():
         company_ratios=analyzer.company_ratios
     )
 
-    # 8. İnteraktif Görsel Analiz Ekranı (HTML5 + SVG Radar, Bar, K-Means 2D Harita + Yazdır/PDF)
+    # 8. Hafta 9: DuPont ROE Ayrıştırması ve AAA–CCC Kurumsal Kredi Notu
+    print("[8] DuPont kârlılık ayrıştırması (ROE) ve AAA-CCC kurumsal kredi notları hesaplanıyor...")
+    dupont_reports = DuPontAnalyzer.analyze_all(latest_companies)
+    credit_ratings = CreditRatingEngine.rate_all(
+        companies=latest_companies,
+        company_ratios=analyzer.company_ratios,
+        hybrid_reports=hybrid_reports,
+        trend_reports=trend_reports
+    )
+
+    # 9. İnteraktif Görsel Analiz Ekranı (HTML5 + SVG Radar, Bar, K-Means 2D Harita, Portföy & DuPont)
     out_html = DashboardGenerator.export_dashboard(
         companies=latest_companies,
         sector_benchmarks=analyzer.sector_benchmarks,
@@ -117,9 +128,11 @@ def main():
         trend_reports=trend_reports,
         commentaries=commentaries,
         cluster_report=cluster_report,
+        dupont_reports=dupont_reports,
+        credit_ratings=credit_ratings,
         output_path=dashboard_path
     )
-    print(f"[8] İnteraktif Görsel Analiz Ekranı üretildi: {out_html}")
+    print(f"[9] İnteraktif Görsel Analiz Ekranı üretildi: {out_html}")
 
     # 8. Konsol Özet Tablosu
     print("\n" + "=" * 96)
@@ -128,13 +141,14 @@ def main():
 
     headers = [
         "Kod", "Şirket Adı", "Sektör", "Cari Or.", "Kaldıraç",
-        "Altman Z", "Trend Sağlık", "IForest", "Hibrit Risk", "Risk Seviyesi"
+        "Altman Z", "Kredi Notu", "Trend", "Hibrit Risk", "Risk Seviyesi"
     ]
     rows = []
     for comp in latest_companies:
         summary = db.get_company_summary(comp.code)
         h_rep = hybrid_reports[comp.code]
         t_rep = trend_reports[comp.code]
+        c_rat = credit_ratings[comp.code]
         c_ratio = f"{summary.get('current_ratio', 0):.2f}" if summary.get('current_ratio') else "-"
         lev = f"{summary.get('financial_leverage', 0):.2f}" if summary.get('financial_leverage') else "-"
 
@@ -145,8 +159,8 @@ def main():
             c_ratio,
             lev,
             f"{t_rep['latest_altman']:.2f}",
+            f"{c_rat['grade']} ({c_rat['score']:.0f})",
             f"{t_rep['trend_score']:.0f}/100",
-            f"{h_rep['isolation_forest_score']:.1f}",
             f"{h_rep['hybrid_risk_score']:.1f}",
             h_rep["hybrid_risk_level"][:18]
         ])

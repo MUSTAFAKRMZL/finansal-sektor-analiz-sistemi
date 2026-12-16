@@ -1,7 +1,7 @@
 """
 src/api_server.py
-Hafta 8 (v0.8.0): Canlı Web Sunucusu, REST API, Dosya Yükleme, CRUD, K-Means Kümeleme,
-Çoklu Şirket Kafa Kafaya Kıyaslama ve Portföy Risk Analizi Katmanı.
+Hafta 9 (v0.9.0): Canlı Web Sunucusu, REST API, Dosya Yükleme, CRUD, K-Means Kümeleme,
+Çoklu Şirket Kıyaslama, Portföy Risk Analizi, DuPont ROE ve Kurumsal Kredi Notu (AAA–CCC).
 SQLite veritabanından beslenen sıfır dış bağımlılıklı ThreadingHTTPServer tabanlı REST API.
 """
 import os
@@ -19,6 +19,7 @@ from src.anomaly_detector import FinancialAnomalyDetector
 from src.ml_anomaly import HybridAnomalyEngine
 from src.clustering import KMeansClusterer
 from src.portfolio_comparison import CompanyComparator, PortfolioRiskAnalyzer
+from src.credit_dupont import DuPontAnalyzer, CreditRatingEngine
 from src.trend_analysis import TrendAnalyzer
 from src.executive_commentary import FinancialCommentaryEngine
 
@@ -26,7 +27,7 @@ from src.executive_commentary import FinancialCommentaryEngine
 class FinancialAnalysisService:
     """Veritabanından tüm analiz pipeline'ını çalıştıran ve API uçlarına veri sağlayan servis katmanı."""
 
-    VERSION = "0.8.0"
+    VERSION = "0.9.0"
 
     def __init__(self, db_path: str = "financial_analysis.db"):
         self.db_path = db_path
@@ -42,6 +43,8 @@ class FinancialAnalysisService:
         self.cluster_report: Dict[str, Any] = {}
         self.trend_reports: Dict[str, Any] = {}
         self.commentaries: Dict[str, Any] = {}
+        self.dupont_reports: Dict[str, Any] = {}
+        self.credit_ratings: Dict[str, Any] = {}
         self.refresh()
 
     def refresh(self):
@@ -57,6 +60,8 @@ class FinancialAnalysisService:
             self.cluster_report = {}
             self.trend_reports = {}
             self.commentaries = {}
+            self.dupont_reports = {}
+            self.credit_ratings = {}
             return
 
         self.latest_period = max(c.period for c in self.all_companies)
@@ -90,6 +95,13 @@ class FinancialAnalysisService:
             hybrid_reports=self.hybrid_reports,
             trend_reports=self.trend_reports,
             company_ratios=self.analyzer.company_ratios
+        )
+        self.dupont_reports = DuPontAnalyzer.analyze_all(self.latest_companies)
+        self.credit_ratings = CreditRatingEngine.rate_all(
+            companies=self.latest_companies,
+            company_ratios=self.analyzer.company_ratios,
+            hybrid_reports=self.hybrid_reports,
+            trend_reports=self.trend_reports
         )
 
     def get_health_payload(self) -> Dict[str, Any]:
@@ -125,7 +137,9 @@ class FinancialAnalysisService:
             "hybrid_reports": self.hybrid_reports,
             "cluster_report": self.cluster_report,
             "trend_reports": self.trend_reports,
-            "commentaries": self.commentaries
+            "commentaries": self.commentaries,
+            "dupont_reports": self.dupont_reports,
+            "credit_ratings": self.credit_ratings
         }
 
     def get_companies_summary(self) -> List[Dict[str, Any]]:
@@ -147,7 +161,9 @@ class FinancialAnalysisService:
                 "hybrid_risk_score": h_rep.get("hybrid_risk_score", 0.0),
                 "hybrid_risk_level": h_rep.get("hybrid_risk_level", "Bilinmiyor"),
                 "altman_z": t_rep.get("latest_altman"),
-                "trend_score": t_rep.get("trend_score")
+                "trend_score": t_rep.get("trend_score"),
+                "credit_grade": self.credit_ratings.get(code, {}).get("grade"),
+                "credit_score": self.credit_ratings.get(code, {}).get("score")
             })
         return items
 
@@ -168,7 +184,26 @@ class FinancialAnalysisService:
             "comparison": self.comparisons.get(company_code, {}),
             "hybrid_report": self.hybrid_reports.get(company_code, {}),
             "trend_report": self.trend_reports.get(company_code, {}),
-            "commentary": self.commentaries.get(company_code, {})
+            "commentary": self.commentaries.get(company_code, {}),
+            "dupont": self.dupont_reports.get(company_code, {}),
+            "credit_rating": self.credit_ratings.get(company_code, {})
+        }
+
+    def get_credit_ratings_payload(self) -> Dict[str, Any]:
+        ranked = sorted(
+            self.credit_ratings.values(),
+            key=lambda x: x["score"],
+            reverse=True
+        )
+        grade_dist: Dict[str, int] = {}
+        for item in ranked:
+            g = item["grade"]
+            grade_dist[g] = grade_dist.get(g, 0) + 1
+        return {
+            "total_companies": len(ranked),
+            "grade_distribution": grade_dist,
+            "ratings": ranked,
+            "dupont": self.dupont_reports
         }
 
     def get_sectors_payload(self) -> Dict[str, Any]:
@@ -507,6 +542,9 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/clusters":
             return self._send_json(200, self.service.cluster_report)
+
+        if path == "/api/credit-ratings":
+            return self._send_json(200, self.service.get_credit_ratings_payload())
 
         if path.startswith("/api/"):
             return self._send_json(404, {"error": f"Bilinmeyen API uç noktası: {path}"})

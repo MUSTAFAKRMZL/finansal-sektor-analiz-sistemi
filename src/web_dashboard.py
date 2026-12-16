@@ -24,6 +24,8 @@ class DashboardGenerator:
         trend_reports: Optional[Dict[str, Any]] = None,
         commentaries: Optional[Dict[str, Any]] = None,
         cluster_report: Optional[Dict[str, Any]] = None,
+        dupont_reports: Optional[Dict[str, Any]] = None,
+        credit_ratings: Optional[Dict[str, Any]] = None,
         output_path: str = "dashboard.html"
     ) -> str:
         payload = {
@@ -46,7 +48,9 @@ class DashboardGenerator:
             "hybrid_reports": hybrid_reports,
             "cluster_report": cluster_report or {},
             "trend_reports": trend_reports or {},
-            "commentaries": commentaries or {}
+            "commentaries": commentaries or {},
+            "dupont_reports": dupont_reports or {},
+            "credit_ratings": credit_ratings or {}
         }
 
         json_payload = json.dumps(payload, ensure_ascii=False)
@@ -273,11 +277,11 @@ class DashboardGenerator:
 <header>
     <div class="brand">
         <h1>Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi</h1>
-        <p>Yazılım Geliştirme I • Hafta 8 (Faz 2): Çoklu Şirket Kıyaslama, Portföy Risk Analizi, K-Means & REST API</p>
+        <p>Yazılım Geliştirme I • Hafta 9 (Faz 2): DuPont ROE Ayrıştırması, AAA–CCC Kredi Notu, Portföy & REST API</p>
     </div>
     <div class="header-actions">
         <button class="btn-print" onclick="window.print()">🖨️ Şirket Finansal Karnesini Yazdır / PDF</button>
-        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.8.0</div>
+        <div id="apiStatusBadge" class="badge-version">🟡 Çevrimdışı Statik Mod • Sürüm v0.9.0</div>
     </div>
 </header>
 
@@ -426,6 +430,46 @@ class DashboardGenerator:
                 <ul id="commentaryRecs"></ul>
             </div>
         </div>
+    </div>
+
+    <!-- Hafta 9 Yeni: DuPont Kârlılık Ayrıştırması (ROE) ve Kurumsal Kredi Notu (AAA–CCC) -->
+    <div class="card" style="margin-bottom: 24px;">
+        <div class="card-header">
+            <div>
+                <span class="card-title">🏅 Kurumsal Kredi Notu (AAA–CCC) ve DuPont Kârlılık Ayrıştırması (ROE)</span>
+                <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">ROE = Net Kâr Marjı × Aktif Devir Hızı × Özkaynak Çarpanı • 5 Boyutlu Kurumsal Kredi Skorlaması</p>
+            </div>
+            <span id="creditRatingBadge" class="tag tag-low">Kredi Notu: -</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-bottom: 14px;">
+            <div class="score-pill">
+                <div class="lbl">Kurumsal Kredi Notu</div>
+                <div class="val" id="valCreditGrade" style="font-size: 1.5rem; color: var(--accent-green);">-</div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);" id="valCreditScoreSub">Skor: 0 / 100</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">Yatırım Sınıfı & Görünüm</div>
+                <div class="val" id="valCreditTier" style="font-size: 0.98rem; color: var(--accent-blue);">-</div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);" id="valCreditOutlook">Görünüm: -</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">1) Net Kâr Marjı</div>
+                <div class="val" id="valDupontMargin" style="color: var(--accent-green);">%0.0</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">2) Aktif Devir Hızı</div>
+                <div class="val" id="valDupontTurnover" style="color: var(--accent-blue);">0.00x</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">3) Özkaynak Çarpanı</div>
+                <div class="val" id="valDupontMultiplier" style="color: var(--accent-amber);">0.00x</div>
+            </div>
+            <div class="score-pill">
+                <div class="lbl">DuPont ROE Sonucu</div>
+                <div class="val" id="valDupontRoe" style="color: var(--accent-indigo);">%0.0</div>
+            </div>
+        </div>
+        <div id="dupontDriverBox" style="background: rgba(99,102,241,0.1); border: 1px solid rgba(99,102,241,0.3); border-radius: 10px; padding: 12px 16px; font-size: 0.88rem; color: #e2e8f0;"></div>
     </div>
 
     <!-- Hafta 4 Yeni: 3 Yıllık Tarihsel Trend Analizi ve Altman Z-Score İflas Modeli -->
@@ -606,6 +650,7 @@ class DashboardGenerator:
                         <th>Net Kâr M.</th>
                         <th>ROE</th>
                         <th>Altman Z</th>
+                        <th>Kredi Notu</th>
                         <th>Trend Sağlık</th>
                         <th>Hibrit Risk</th>
                         <th>Risk Durumu</th>
@@ -787,6 +832,27 @@ function renderSelectedCompany() {{
         const cBadge = document.getElementById('commentaryRiskBadge');
         cBadge.textContent = comm.risk_verdict;
         cBadge.className = 'tag ' + (risk.hybrid_risk_score >= 55 ? 'tag-high' : (risk.hybrid_risk_score >= 25 ? 'tag-med' : 'tag-low'));
+    }}
+
+    // DuPont & Kurumsal Kredi Notu Render (Hafta 9)
+    const dup = (DATA.dupont_reports || {{}})[code];
+    const cred = (DATA.credit_ratings || {{}})[code];
+    if (cred) {{
+        document.getElementById('valCreditGrade').textContent = cred.grade;
+        document.getElementById('valCreditGrade').style.color = cred.color;
+        document.getElementById('valCreditScoreSub').textContent = `Kredi Skoru: ${{cred.score.toFixed(1)}} / 100`;
+        document.getElementById('valCreditTier').textContent = cred.tier;
+        document.getElementById('valCreditOutlook').textContent = `Görünüm: ${{cred.outlook}} • ${{cred.label}}`;
+        const crBadge = document.getElementById('creditRatingBadge');
+        crBadge.textContent = `${{cred.grade}} (${{cred.score.toFixed(0)}}/100 • ${{cred.outlook}})`;
+        crBadge.className = 'tag ' + cred.badge_class;
+    }}
+    if (dup) {{
+        document.getElementById('valDupontMargin').textContent = dup.net_profit_margin !== null ? `%${{(dup.net_profit_margin * 100).toFixed(1)}}` : '-';
+        document.getElementById('valDupontTurnover').textContent = dup.asset_turnover !== null ? `${{dup.asset_turnover.toFixed(2)}}x` : '-';
+        document.getElementById('valDupontMultiplier').textContent = dup.equity_multiplier !== null ? `${{dup.equity_multiplier.toFixed(2)}}x` : 'Negatif Özk.';
+        document.getElementById('valDupontRoe').textContent = dup.dupont_roe !== null ? `%${{(dup.dupont_roe * 100).toFixed(1)}}` : 'Geçersiz';
+        document.getElementById('dupontDriverBox').innerHTML = `<strong>🔍 Ana Kârlılık Sürücüsü:</strong> ${{dup.primary_driver}}<br><span style="color:#cbd5e1;">${{dup.quality_note}}</span>`;
     }}
 
     // Trend & Altman Z-Score Render
@@ -988,6 +1054,7 @@ function renderAllCompaniesTable() {{
         const rep = DATA.hybrid_reports[c.code] || {{ hybrid_risk_score: 0, hybrid_risk_level: 'Normal' }};
         const comp = DATA.comparisons[c.code].comparisons;
         const trend = DATA.trend_reports[c.code] || {{ trend_score: 50, trend_direction: 'Stabil', latest_altman: 0 }};
+        const cred = (DATA.credit_ratings || {{}})[c.code] || {{ grade: '-', badge_class: 'tag-med' }};
 
         const getVal = (m) => {{
             const f = comp.find(x => x.metric === m);
@@ -1007,6 +1074,7 @@ function renderAllCompaniesTable() {{
                 <td>%${{(getVal('net_profit_margin') * 100).toFixed(1)}}</td>
                 <td>%${{(getVal('roe') * 100).toFixed(1)}}</td>
                 <td><strong>${{trend.latest_altman.toFixed(2)}}</strong></td>
+                <td><span class="tag ${{cred.badge_class}}"><strong>${{cred.grade}}</strong></span></td>
                 <td><span class="tag ${{trendCls}}">${{trend.trend_score.toFixed(0)}}/100</span></td>
                 <td><strong>${{rep.hybrid_risk_score.toFixed(1)}} / 100</strong></td>
                 <td><span class="tag ${{tagCls}}">${{rep.hybrid_risk_level}}</span></td>

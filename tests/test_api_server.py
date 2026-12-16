@@ -54,7 +54,7 @@ class TestAPIServer(unittest.TestCase):
         status, data = self._get_json("/api/health")
         self.assertEqual(status, 200)
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["version"], "0.8.0")
+        self.assertEqual(data["version"], "0.9.0")
         self.assertEqual(data["total_companies"], 10)
         self.assertEqual(data["total_period_records"], 30)
         self.assertEqual(data["latest_period"], "2025/12")
@@ -218,6 +218,17 @@ class TestAPIServer(unittest.TestCase):
             self.assertEqual(port_data["holding_count"], 3)
             self.assertIn("weighted_hybrid_risk", port_data)
             self.assertEqual(len(port_data["sector_distribution"]), 3)
+
+    def test_credit_ratings_endpoint(self):
+        status, data = self._get_json("/api/credit-ratings")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total_companies"], 10)
+        self.assertEqual(len(data["ratings"]), 10)
+        self.assertIn("dupont", data)
+        # En yüksek puanlı şirket en başta gelmeli
+        self.assertGreaterEqual(data["ratings"][0]["score"], data["ratings"][-1]["score"])
+        self.assertEqual(data["ratings"][-1]["code"], "RISKY_TECH")
+        self.assertEqual(data["ratings"][-1]["grade"], "CCC")
 
 
 if __name__ == "__main__":
