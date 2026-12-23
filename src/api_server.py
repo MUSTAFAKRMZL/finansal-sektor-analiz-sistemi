@@ -1,7 +1,8 @@
 """
 src/api_server.py
-Hafta 9 (v0.9.0): Canlı Web Sunucusu, REST API, Dosya Yükleme, CRUD, K-Means Kümeleme,
-Çoklu Şirket Kıyaslama, Portföy Risk Analizi, DuPont ROE ve Kurumsal Kredi Notu (AAA–CCC).
+Hafta 10 (v0.10.0): Canlı Web Sunucusu, REST API, Dosya Yükleme, CRUD, K-Means Kümeleme,
+Çoklu Şirket Kıyaslama, Portföy Risk Analizi, DuPont ROE, Kurumsal Kredi Notu (AAA–CCC)
+ve Gelişmiş CSV/JSON Rapor Dışa Aktarım / Filtreleme.
 SQLite veritabanından beslenen sıfır dış bağımlılıklı ThreadingHTTPServer tabanlı REST API.
 """
 import os
@@ -20,6 +21,7 @@ from src.ml_anomaly import HybridAnomalyEngine
 from src.clustering import KMeansClusterer
 from src.portfolio_comparison import CompanyComparator, PortfolioRiskAnalyzer
 from src.credit_dupont import DuPontAnalyzer, CreditRatingEngine
+from src.report_exporter import ReportExporter
 from src.trend_analysis import TrendAnalyzer
 from src.executive_commentary import FinancialCommentaryEngine
 
@@ -27,7 +29,7 @@ from src.executive_commentary import FinancialCommentaryEngine
 class FinancialAnalysisService:
     """Veritabanından tüm analiz pipeline'ını çalıştıran ve API uçlarına veri sağlayan servis katmanı."""
 
-    VERSION = "0.9.0"
+    VERSION = "0.10.0"
 
     def __init__(self, db_path: str = "financial_analysis.db"):
         self.db_path = db_path
@@ -142,30 +144,75 @@ class FinancialAnalysisService:
             "credit_ratings": self.credit_ratings
         }
 
-    def get_companies_summary(self) -> List[Dict[str, Any]]:
-        items = []
-        for comp in self.latest_companies:
-            code = comp.code
-            h_rep = self.hybrid_reports.get(code, {})
-            t_rep = self.trend_reports.get(code, {})
-            ratios = self.analyzer.company_ratios.get(code, {}) if self.analyzer else {}
-            items.append({
-                "code": code,
-                "name": comp.name,
-                "sector": comp.sector,
-                "period": comp.period,
-                "current_ratio": ratios.get("liquidity", {}).get("current_ratio"),
-                "financial_leverage": ratios.get("leverage", {}).get("financial_leverage"),
-                "net_profit_margin": ratios.get("profitability", {}).get("net_profit_margin"),
-                "roe": ratios.get("profitability", {}).get("roe"),
-                "hybrid_risk_score": h_rep.get("hybrid_risk_score", 0.0),
-                "hybrid_risk_level": h_rep.get("hybrid_risk_level", "Bilinmiyor"),
-                "altman_z": t_rep.get("latest_altman"),
-                "trend_score": t_rep.get("trend_score"),
-                "credit_grade": self.credit_ratings.get(code, {}).get("grade"),
-                "credit_score": self.credit_ratings.get(code, {}).get("score")
-            })
-        return items
+    def get_companies_summary(
+        self,
+        query: Optional[str] = None,
+        sector: Optional[str] = None,
+        credit_grade: Optional[str] = None,
+        risk_level: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        descending: bool = False,
+    ) -> List[Dict[str, Any]]:
+        return ReportExporter.build_summary_rows(
+            companies=self.latest_companies,
+            company_ratios=self.analyzer.company_ratios if self.analyzer else {},
+            hybrid_reports=self.hybrid_reports,
+            trend_reports=self.trend_reports,
+            credit_ratings=self.credit_ratings,
+            dupont_reports=self.dupont_reports,
+            query=query,
+            sector=sector,
+            credit_grade=credit_grade,
+            risk_level=risk_level,
+            sort_by=sort_by,
+            descending=descending,
+        )
+
+    def export_report(
+        self,
+        file_format: str = "csv",
+        query: Optional[str] = None,
+        sector: Optional[str] = None,
+        credit_grade: Optional[str] = None,
+        risk_level: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        descending: bool = False,
+    ) -> Dict[str, Any]:
+        fmt = (file_format or "csv").strip().lower()
+        if fmt not in ("csv", "json"):
+            raise ValueError("Desteklenmeyen rapor formatı. Yalnızca 'csv' veya 'json' kullanılabilir.")
+
+        rows = self.get_companies_summary(
+            query=query,
+            sector=sector,
+            credit_grade=credit_grade,
+            risk_level=risk_level,
+            sort_by=sort_by,
+            descending=descending,
+        )
+        metadata = {
+            "version": self.VERSION,
+            "latest_period": self.latest_period,
+            "filters": {
+                "q": query or "",
+                "sector": sector or "all",
+                "grade": credit_grade or "ALL",
+                "risk_level": risk_level or "all",
+                "sort": sort_by or "",
+                "order": "desc" if descending else "asc",
+            },
+        }
+        if fmt == "csv":
+            return {
+                "content_type": "text/csv; charset=utf-8",
+                "filename": "finansal_analiz_raporu.csv",
+                "body": ReportExporter.to_csv(rows, include_bom=True),
+            }
+        return {
+            "content_type": "application/json; charset=utf-8",
+            "filename": "finansal_analiz_raporu.json",
+            "body": ReportExporter.to_json(rows, metadata=metadata),
+        }
 
     def get_company_detail(self, company_code: str) -> Optional[Dict[str, Any]]:
         comp = next((c for c in self.latest_companies if c.code == company_code), None)
@@ -526,7 +573,53 @@ class FinancialAPIHandler(SimpleHTTPRequestHandler):
             return self._send_json(200, self.service.get_dashboard_payload())
 
         if path == "/api/companies":
-            return self._send_json(200, {"companies": self.service.get_companies_summary()})
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = qs.get("q", [None])[0]
+            sector = qs.get("sector", [None])[0]
+            grade = qs.get("grade", [None])[0]
+            risk_level = qs.get("risk_level", [None])[0]
+            sort_by = qs.get("sort", [None])[0]
+            order = (qs.get("order", ["asc"])[0] or "asc").lower()
+            companies = self.service.get_companies_summary(
+                query=q,
+                sector=sector,
+                credit_grade=grade,
+                risk_level=risk_level,
+                sort_by=sort_by,
+                descending=(order == "desc"),
+            )
+            return self._send_json(200, {"total": len(companies), "companies": companies})
+
+        if path == "/api/export":
+            qs = urllib.parse.parse_qs(parsed.query)
+            fmt = qs.get("format", ["csv"])[0]
+            q = qs.get("q", [None])[0]
+            sector = qs.get("sector", [None])[0]
+            grade = qs.get("grade", [None])[0]
+            risk_level = qs.get("risk_level", [None])[0]
+            sort_by = qs.get("sort", [None])[0]
+            order = (qs.get("order", ["asc"])[0] or "asc").lower()
+            try:
+                exported = self.service.export_report(
+                    file_format=fmt,
+                    query=q,
+                    sector=sector,
+                    credit_grade=grade,
+                    risk_level=risk_level,
+                    sort_by=sort_by,
+                    descending=(order == "desc"),
+                )
+            except ValueError as ve:
+                return self._send_json(400, {"error": str(ve)})
+            body = exported["body"].encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", exported["content_type"])
+            self.send_header("Content-Disposition", f'attachment; filename="{exported["filename"]}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if path.startswith("/api/companies/"):
             code = urllib.parse.unquote(path[len("/api/companies/"):]).strip("/")

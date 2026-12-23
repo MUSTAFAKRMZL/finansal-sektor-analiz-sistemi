@@ -1,8 +1,9 @@
 """
 main.py
 Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi
-Hafta 9 (v0.9.0 - Faz 2): DuPont ROE Ayrıştırması, AAA–CCC Kurumsal Kredi Notu Motoru,
-Çoklu Şirket Kıyaslama, Portföy Risk Analizi, K-Means Kümeleme ve REST API.
+Hafta 10 (v0.10.0 - Faz 2): Gelişmiş CSV/JSON Rapor Dışa Aktarım, Arama/Filtreleme,
+DuPont ROE Ayrıştırması, AAA–CCC Kurumsal Kredi Notu Motoru, Çoklu Şirket Kıyaslama,
+Portföy Risk Analizi, K-Means Kümeleme ve REST API.
 """
 import os
 import sys
@@ -34,8 +35,8 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     print("=" * 96)
-    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.9.0)  ")
-    print("  Yazılım Geliştirme I - Hafta 9 (Faz 2): DuPont ROE Analizi & AAA-CCC Kredi Notu  ")
+    print("  AKILLI FİNANSAL PERFORMANS VE SEKTÖREL ANOMALİ ANALİZ SİSTEMİ (v0.10.0)  ")
+    print("  Yazılım Geliştirme I - Hafta 10 (Faz 2): Rapor Dışa Aktarım, Filtreleme & Performans  ")
     print("=" * 96)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))

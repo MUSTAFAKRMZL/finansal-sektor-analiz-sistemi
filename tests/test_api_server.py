@@ -54,7 +54,7 @@ class TestAPIServer(unittest.TestCase):
         status, data = self._get_json("/api/health")
         self.assertEqual(status, 200)
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["version"], "0.9.0")
+        self.assertEqual(data["version"], "0.10.0")
         self.assertEqual(data["total_companies"], 10)
         self.assertEqual(data["total_period_records"], 30)
         self.assertEqual(data["latest_period"], "2025/12")
@@ -229,6 +229,32 @@ class TestAPIServer(unittest.TestCase):
         self.assertGreaterEqual(data["ratings"][0]["score"], data["ratings"][-1]["score"])
         self.assertEqual(data["ratings"][-1]["code"], "RISKY_TECH")
         self.assertEqual(data["ratings"][-1]["grade"], "CCC")
+
+    def test_companies_filter_and_export_endpoints(self):
+        status, data = self._get_json("/api/companies?q=ASELS&sort=risk&order=desc")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["companies"][0]["code"], "ASELS_SIM")
+
+        # CSV dışa aktarım
+        with urllib.request.urlopen(f"{self.base_url}/api/export?format=csv&q=ASELS") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/csv", resp.headers.get("Content-Type", ""))
+            csv_body = resp.read().decode("utf-8")
+            self.assertIn("ASELS_SIM", csv_body)
+
+        # JSON dışa aktarım
+        with urllib.request.urlopen(f"{self.base_url}/api/export?format=json&grade=CCC") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/json", resp.headers.get("Content-Type", ""))
+            parsed = json.loads(resp.read().decode("utf-8"))
+            self.assertGreaterEqual(parsed["total_records"], 1)
+            self.assertTrue(all(r["credit_grade"] == "CCC" for r in parsed["companies"]))
+
+        # Geçersiz format 400 dönmeli
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(f"{self.base_url}/api/export?format=xml")
+        self.assertEqual(ctx.exception.code, 400)
 
 
 if __name__ == "__main__":

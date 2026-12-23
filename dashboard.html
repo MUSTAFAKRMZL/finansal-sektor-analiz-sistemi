@@ -578,8 +578,50 @@
 
     <!-- Tüm Şirketler Genel Sıralama Tablosu -->
     <div class="card">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
             <span class="card-title">Tüm Şirketler Sektörel Performans, Trend ve Hibrit Anomali Sıralaması</span>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <span id="tableMatchCount" class="tag tag-low">0 şirket</span>
+                <button class="btn-print" style="padding: 6px 12px; font-size: 0.8rem;" onclick="exportFilteredReport('csv')">📥 CSV Rapor İndir</button>
+                <button class="btn-print" style="padding: 6px 12px; font-size: 0.8rem;" onclick="exportFilteredReport('json')">📥 JSON Rapor İndir</button>
+            </div>
+        </div>
+        <div class="controls-bar" style="margin-bottom: 14px; padding: 12px;">
+            <div class="control-group" style="flex: 2; min-width: 190px;">
+                <label for="tableSearchInput">Arama (Kod / Ad / Sektör)</label>
+                <input type="text" id="tableSearchInput" placeholder="Örn: ASELS, Bilişim, Holding..." oninput="renderAllCompaniesTable()">
+            </div>
+            <div class="control-group">
+                <label for="tableSectorFilter">Sektör</label>
+                <select id="tableSectorFilter" onchange="renderAllCompaniesTable()">
+                    <option value="ALL">Tüm Sektörler</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label for="tableGradeFilter">Kredi Notu</label>
+                <select id="tableGradeFilter" onchange="renderAllCompaniesTable()">
+                    <option value="ALL">Tümü</option>
+                    <option value="AAA">AAA</option>
+                    <option value="AA">AA</option>
+                    <option value="A">A</option>
+                    <option value="BBB">BBB</option>
+                    <option value="BB">BB</option>
+                    <option value="B">B</option>
+                    <option value="CCC">CCC</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label for="tableSortSelect">Sıralama</label>
+                <select id="tableSortSelect" onchange="renderAllCompaniesTable()">
+                    <option value="risk:desc">Hibrit Risk (Yüksek → Düşük)</option>
+                    <option value="risk:asc">Hibrit Risk (Düşük → Yüksek)</option>
+                    <option value="credit:desc">Kredi Notu (En İyi)</option>
+                    <option value="altman:desc">Altman Z-Score (En Yüksek)</option>
+                    <option value="trend:desc">Trend Sağlık (En Yüksek)</option>
+                    <option value="roe:desc">ROE (En Yüksek)</option>
+                    <option value="name:asc">Şirket Adı (A → Z)</option>
+                </select>
+            </div>
         </div>
         <div style="overflow-x: auto;">
             <table>
@@ -656,13 +698,21 @@ async function initDashboard() {
     document.getElementById('kpiCriticalCount').textContent = critCount;
 
     const sectorSelect = document.getElementById('sectorSelect');
+    const tableSectorFilter = document.getElementById('tableSectorFilter');
     const simSector = document.getElementById('simSector');
     sectorSelect.innerHTML = '<option value="ALL">Tüm Sektörler</option>';
+    if (tableSectorFilter) tableSectorFilter.innerHTML = '<option value="ALL">Tüm Sektörler</option>';
     simSector.innerHTML = '';
     sectors.forEach(s => {
         const opt = document.createElement('option');
         opt.value = s; opt.textContent = s;
         sectorSelect.appendChild(opt);
+
+        if (tableSectorFilter) {
+            const optTable = document.createElement('option');
+            optTable.value = s; optTable.textContent = s;
+            tableSectorFilter.appendChild(optTable);
+        }
 
         const opt2 = document.createElement('option');
         opt2.value = s; opt2.textContent = s;
@@ -989,42 +1039,159 @@ function drawBarChart(comparisons) {
     });
 }
 
-function renderAllCompaniesTable() {
-    const tbody = document.getElementById('allCompaniesTableBody');
-    tbody.innerHTML = '';
+function getTableFilterState() {
+    const q = (document.getElementById('tableSearchInput')?.value || '').trim();
+    const sector = document.getElementById('tableSectorFilter')?.value || 'ALL';
+    const grade = document.getElementById('tableGradeFilter')?.value || 'ALL';
+    const sortVal = document.getElementById('tableSortSelect')?.value || 'risk:desc';
+    const [sortBy, order] = sortVal.split(':');
+    return { q, sector, grade, sortBy, order };
+}
 
-    DATA.companies.forEach(c => {
+function getFilteredSummaryRows() {
+    const { q, sector, grade, sortBy, order } = getTableFilterState();
+    const qLower = q.toLowerCase();
+
+    const rows = DATA.companies.map(c => {
         const rep = DATA.hybrid_reports[c.code] || { hybrid_risk_score: 0, hybrid_risk_level: 'Normal' };
-        const comp = DATA.comparisons[c.code].comparisons;
+        const comp = (DATA.comparisons[c.code] || { comparisons: [] }).comparisons;
         const trend = DATA.trend_reports[c.code] || { trend_score: 50, trend_direction: 'Stabil', latest_altman: 0 };
-        const cred = (DATA.credit_ratings || {})[c.code] || { grade: '-', badge_class: 'tag-med' };
+        const cred = (DATA.credit_ratings || {})[c.code] || { grade: '-', score: 0, badge_class: 'tag-med' };
+        const dupont = (DATA.dupont_reports || {})[c.code] || { dominant_driver: '-' };
 
         const getVal = (m) => {
             const f = comp.find(x => x.metric === m);
             return f && f.company_value !== null ? f.company_value : 0;
         };
 
-        const tagCls = rep.hybrid_risk_score >= 55 ? 'tag-high' : (rep.hybrid_risk_score >= 25 ? 'tag-med' : 'tag-low');
-        const trendCls = trend.trend_score >= 70 ? 'tag-low' : (trend.trend_score >= 45 ? 'tag-med' : 'tag-high');
+        return {
+            code: c.code,
+            name: c.name,
+            sector: c.sector,
+            period: c.period,
+            current_ratio: getVal('current_ratio'),
+            financial_leverage: getVal('financial_leverage'),
+            net_profit_margin: getVal('net_profit_margin') * 100,
+            roe: getVal('roe') * 100,
+            altman_z: trend.latest_altman || 0,
+            credit_grade: cred.grade || '-',
+            credit_score: cred.score || 0,
+            credit_badge: cred.badge_class || 'tag-med',
+            dupont_driver: dupont.dominant_driver || '-',
+            trend_score: trend.trend_score || 0,
+            hybrid_risk_score: rep.hybrid_risk_score || 0,
+            hybrid_risk_level: rep.hybrid_risk_level || 'Normal'
+        };
+    }).filter(row => {
+        if (qLower) {
+            const hay = `${row.code} ${row.name} ${row.sector} ${row.credit_grade}`.toLowerCase();
+            if (!hay.includes(qLower)) return false;
+        }
+        if (sector !== 'ALL' && row.sector !== sector) return false;
+        if (grade !== 'ALL' && row.credit_grade !== grade) return false;
+        return true;
+    });
+
+    const mult = order === 'desc' ? -1 : 1;
+    rows.sort((a, b) => {
+        if (sortBy === 'name') return a.name.localeCompare(b.name, 'tr') * mult;
+        if (sortBy === 'credit') return (a.credit_score - b.credit_score) * mult;
+        if (sortBy === 'altman') return (a.altman_z - b.altman_z) * mult;
+        if (sortBy === 'trend') return (a.trend_score - b.trend_score) * mult;
+        if (sortBy === 'roe') return (a.roe - b.roe) * mult;
+        return (a.hybrid_risk_score - b.hybrid_risk_score) * mult;
+    });
+
+    return rows;
+}
+
+function renderAllCompaniesTable() {
+    const tbody = document.getElementById('allCompaniesTableBody');
+    const countEl = document.getElementById('tableMatchCount');
+    tbody.innerHTML = '';
+
+    const rows = getFilteredSummaryRows();
+    if (countEl) countEl.textContent = `${rows.length} / ${DATA.companies.length} şirket`;
+
+    if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; color: var(--text-muted); padding: 18px;">Filtreye uygun şirket bulunamadı.</td></tr>';
+        return;
+    }
+
+    rows.forEach(r => {
+        const tagCls = r.hybrid_risk_score >= 55 ? 'tag-high' : (r.hybrid_risk_score >= 25 ? 'tag-med' : 'tag-low');
+        const trendCls = r.trend_score >= 70 ? 'tag-low' : (r.trend_score >= 45 ? 'tag-med' : 'tag-high');
 
         tbody.innerHTML += `
-            <tr style="cursor: pointer;" onclick="document.getElementById('companySelect').value='${c.code}'; renderSelectedCompany();">
-                <td><strong>${c.code}</strong></td>
-                <td>${c.name}</td>
-                <td>${c.sector}</td>
-                <td>${getVal('current_ratio').toFixed(2)}</td>
-                <td>${getVal('financial_leverage').toFixed(2)}</td>
-                <td>%${(getVal('net_profit_margin') * 100).toFixed(1)}</td>
-                <td>%${(getVal('roe') * 100).toFixed(1)}</td>
-                <td><strong>${trend.latest_altman.toFixed(2)}</strong></td>
-                <td><span class="tag ${cred.badge_class}"><strong>${cred.grade}</strong></span></td>
-                <td><span class="tag ${trendCls}">${trend.trend_score.toFixed(0)}/100</span></td>
-                <td><strong>${rep.hybrid_risk_score.toFixed(1)} / 100</strong></td>
-                <td><span class="tag ${tagCls}">${rep.hybrid_risk_level}</span></td>
-                <td><button class="btn-print" style="padding: 4px 10px; font-size: 0.75rem;" onclick="event.stopPropagation(); deleteCompanyFromDB('${c.code}');">🗑️ Sil</button></td>
+            <tr style="cursor: pointer;" onclick="document.getElementById('companySelect').value='${r.code}'; renderSelectedCompany();">
+                <td><strong>${r.code}</strong></td>
+                <td>${r.name}</td>
+                <td>${r.sector}</td>
+                <td>${r.current_ratio.toFixed(2)}</td>
+                <td>${r.financial_leverage.toFixed(2)}</td>
+                <td>%${r.net_profit_margin.toFixed(1)}</td>
+                <td>%${r.roe.toFixed(1)}</td>
+                <td><strong>${r.altman_z.toFixed(2)}</strong></td>
+                <td><span class="tag ${r.credit_badge}"><strong>${r.credit_grade}</strong></span></td>
+                <td><span class="tag ${trendCls}">${r.trend_score.toFixed(0)}/100</span></td>
+                <td><strong>${r.hybrid_risk_score.toFixed(1)} / 100</strong></td>
+                <td><span class="tag ${tagCls}">${r.hybrid_risk_level}</span></td>
+                <td><button class="btn-print" style="padding: 4px 10px; font-size: 0.75rem;" onclick="event.stopPropagation(); deleteCompanyFromDB('${r.code}');">🗑️ Sil</button></td>
             </tr>
         `;
     });
+}
+
+function exportFilteredReport(format) {
+    const { q, sector, grade, sortBy, order } = getTableFilterState();
+    if (API_CONNECTED) {
+        const params = new URLSearchParams({ format, sort: sortBy, order });
+        if (q) params.set('q', q);
+        if (sector && sector !== 'ALL') params.set('sector', sector);
+        if (grade && grade !== 'ALL') params.set('grade', grade);
+        window.location.href = `/api/export?${params.toString()}`;
+        return;
+    }
+
+    const rows = getFilteredSummaryRows();
+    let content = '';
+    let mime = 'text/plain;charset=utf-8';
+    let filename = `finansal_analiz_raporu.${format}`;
+
+    if (format === 'json') {
+        mime = 'application/json;charset=utf-8';
+        content = JSON.stringify({
+            meta: { mode: 'offline-static', filters: { q, sector, grade, sortBy, order } },
+            total_records: rows.length,
+            companies: rows
+        }, null, 2);
+    } else {
+        mime = 'text/csv;charset=utf-8';
+        const headers = ['Kod','Şirket Adı','Sektör','Dönem','Cari Oran','Finansal Kaldıraç','Net Kâr Marjı (%)','ROE (%)','Altman Z-Score','Kredi Notu','Kredi Puanı','DuPont Ana Sürücü','Trend Sağlık Puanı','Hibrit Risk Puanı','Risk Seviyesi'];
+        const csvLines = [headers.join(',')];
+        rows.forEach(r => {
+            const vals = [
+                r.code, r.name, r.sector, r.period,
+                r.current_ratio.toFixed(2), r.financial_leverage.toFixed(2),
+                r.net_profit_margin.toFixed(2), r.roe.toFixed(2),
+                r.altman_z.toFixed(2), r.credit_grade, r.credit_score.toFixed(1),
+                r.dupont_driver, r.trend_score.toFixed(1), r.hybrid_risk_score.toFixed(1),
+                r.hybrid_risk_level
+            ].map(v => `"${String(v).replace(/"/g, '""')}"`);
+            csvLines.push(vals.join(','));
+        });
+        content = '\uFEFF' + csvLines.join('\n');
+    }
+
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
 }
 
 async function refreshDashboardFromAPI() {

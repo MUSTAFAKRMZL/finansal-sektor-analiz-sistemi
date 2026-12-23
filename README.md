@@ -1,4 +1,4 @@
-# Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi (v0.9.0)
+# Şirketlerin Finansal Performansını Sektörleriyle Karşılaştıran Akıllı Analiz Sistemi (v0.10.0)
 
 Bu proje, şirketlerin bilanço ve gelir tablosu verilerini kullanarak finansal oranlarını otomatik olarak hesaplayan, sektör ortalamaları ve medyanları ile karşılaştıran, Min-Max veri normalizasyonu ve makine öğrenmesi (`Isolation Forest` + `k-NN`) ile olağandışı sapmaları tespit eden, 3 yıllık zaman serisi trend analizi ve **Altman Z-Score** iflas tahmin modeli yürüten, doğal dil tabanlı **Akıllı Finansal Yorum Asistanı**, canlı **REST API** sunucusu ve tek tıkla yazdırılabilir/PDF şirket karnesi sunan interaktif bir karar destek platformudur.
 
@@ -16,6 +16,7 @@ Bu proje, şirketlerin bilanço ve gelir tablosu verilerini kullanarak finansal 
 - **Hafta 7:** Saf Python **K-Means kümeleme** algoritması (`src/clustering.py`), şirketleri 3 finansal profile (*Güçlü*, *Dengeli*, *Yüksek Riskli*) ayıran 2D benzerlik haritası (SVG Scatter Plot) ve `GET /api/clusters` uç noktası.
 - **Hafta 8:** Çoklu şirket kafa kafaya kıyaslama (`CompanyComparator`), HHI çeşitlendirme puanlı yatırım portföyü ağırlıklı risk analizi (`PortfolioRiskAnalyzer`, `src/portfolio_comparison.py`), Web Dashboard kıyaslama/portföy paneli ve `POST /api/compare`, `POST /api/portfolio` uç noktaları.
 - **Hafta 9:** 3 faktörlü **DuPont Kârlılık Ayrıştırması** (`DuPontAnalyzer`), 5 boyutlu **AAA–CCC Kurumsal Kredi Notu Motoru** (`CreditRatingEngine`, `src/credit_dupont.py`), Dashboard kredi notu & DuPont kartı ve `GET /api/credit-ratings` uç noktası.
+- **Hafta 10:** Gelişmiş **CSV/JSON analiz raporu dışa aktarım** ve filtreleme motoru (`ReportExporter`, `src/report_exporter.py`), Dashboard arama/sektör/kredi notu/sıralama araç çubuğu, çevrimdışı + canlı indirme butonları, `GET /api/export` ucu ve performans testleri.
 
 ## Kurulum ve Çalıştırma
 
@@ -28,14 +29,15 @@ python main.py
 # Canlı REST API & Web Dashboard sunucusunu (http://127.0.0.1:8080/dashboard.html) başlatmak için:
 python main.py --serve
 
-# Tüm birim ve REST API testlerini (44 test) çalıştırmak için:
+# Tüm birim, performans ve REST API testlerini (51 test) çalıştırmak için:
 python -m unittest discover tests
 ```
 
 ## REST API Uç Noktaları (`python main.py --serve`)
-- `GET /api/health` — Sunucu sağlığı, sürüm (`v0.9.0`), veritabanı kayıt istatistikleri
+- `GET /api/health` — Sunucu sağlığı, sürüm (`v0.10.0`), veritabanı kayıt istatistikleri
 - `GET /api/dashboard-data` — Tüm şirket, benchmark, kümeleme, DuPont, kredi notu, trend ve yapay zekâ yorum verileri
-- `GET /api/companies` — Şirket özet listesi ve hibrit risk sıralaması
+- `GET /api/companies` — Şirket özet listesi (isteğe bağlı `q`, `sector`, `grade`, `risk_level`, `sort`, `order` parametreleriyle)
+- `GET /api/export` — Filtrelenmiş analiz raporunu `format=csv` (UTF-8 BOM) veya `format=json` olarak indirme
 - `GET /api/companies/{code}` — Tekil şirket detaylı bilançosu, rasyoları ve karnesi
 - `POST /api/companies` — Formdan girilen yeni şirketi SQLite veritabanına kalıcı kaydetme
 - `DELETE /api/companies/{code}` — Şirketi ve bağlı tüm kayıtlarını silip analizleri anlık yenileme
@@ -56,6 +58,7 @@ python -m unittest discover tests
 - `src/clustering.py`: K-Means kümeleme algoritması ve 2D finansal benzerlik haritası koordinat motoru
 - `src/portfolio_comparison.py`: Çoklu şirket kafa kafaya kıyaslama ve HHI tabanlı yatırım portföyü risk analizi modülü
 - `src/credit_dupont.py`: 3 faktörlü DuPont ROE ayrıştırması ve AAA–CCC kurumsal kredi notu (Credit Rating) motoru
+- `src/report_exporter.py`: Arama/filtreleme, sıralama ve Excel uyumlu CSV/JSON analiz raporu dışa aktarım modülü
 - `src/trend_analysis.py`: 3 yıllık çok dönemli zaman serisi, CAGR büyüme oranları ve Altman Z-Score iflas modeli
 - `src/executive_commentary.py`: Akıllı Finansal Yorum Asistanı, güçlü/zayıf yönler ve CFO seviyesi aksiyon önerileri
 - `src/data_loader.py`: CSV ve JSON finansal tablo okuyucu ve şema doğrulayıcı
@@ -63,4 +66,4 @@ python -m unittest discover tests
 - `src/api_server.py`: ThreadingHTTPServer tabanlı güvenli REST API sunucusu ve `FinancialAnalysisService`
 - `src/web_dashboard.py`: Canlı API destekli HTML5/SVG Radar & Bar grafikli görsel analiz ekranı
 - `dashboard.html`: Hem çevrimdışı (`file://`) hem de canlı API modunda çalışan Web Dashboard
-- `tests/`: 44 adet birim ve REST API entegrasyon testi (%100 Başarılı)
+- `tests/`: 51 adet birim, performans ve REST API entegrasyon testi (%100 Başarılı)
